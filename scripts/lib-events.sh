@@ -3,7 +3,7 @@
 _conductor_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 conductor_event() {
   [ "${CONDUCTOR_PIXEL:-1}" = 0 ] && return 0
-  local label="Gemini"
+  local label="Gemini image"
   ( node "$_conductor_root/lib/pixel.js" "$1" "$label" "${write:-0}" "${2:-}" ) >/dev/null 2>&1 </dev/null &
   return 0
 }

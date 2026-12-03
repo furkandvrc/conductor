@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { cost: priceCost } = require('./pricing');
 const { localDate, repoName } = require('./usage');
+const names = require('../../lib/modelnames');
 
 const SOURCE_LABEL = { claude: 'Claude Code', codex: 'Codex', gemini: 'Antigravity', cursor: 'Cursor', copilot: 'GitHub Copilot', opencode: 'OpenCode', qwen: 'Qwen Code', local: 'Local' };
 
@@ -106,6 +107,19 @@ class ModelUsage {
     return n;
   }
 
+  // Colour order: every model ever seen, by all-time weight, so a model keeps its colour on every
+  // page and in every range.
+  order(runs = this.readRuns(), codex = this.codexSessions(), now = Date.now()) {
+    // Weighted by the last 30 days, so the models in use get the colours; older ones follow.
+    const recent = localDate(now - 30 * 86400000), weight = {}, old = {};
+    const bump = (id, date, w) => { const o = date >= recent ? weight : old; o[id] = (o[id] || 0) + w; };
+    for (const [key, b] of Object.entries(this.usage.data.daily)) { const [date, , model] = key.split('|'); bump(names.canon(model, 'claude').id, date, (b[0] + b[1] + b[2] + b[3] + b[4] / 10) / 1e6); }
+    for (const r of runs) bump(names.canon(r.model, r.worker).id, localDate(r.t * 1000) || '', 1);
+    for (const x of codex) for (const k of Object.keys(x.rows)) { const [date, model] = k.split('|'); bump(names.canon(model, 'codex').id, date, 1); }
+    const first = Object.keys(weight).sort((a, b) => weight[b] - weight[a]);
+    return [...first, ...Object.keys(old).filter(id => !(id in weight)).sort((a, b) => old[b] - old[a])];
+  }
+
   report(days, projectFilter, table, now = Date.now()) {
     const from = days > 0 ? localDate(now - (days - 1) * 86400000) : '0000-00-00';
     const today = localDate(now), monthStart = today.slice(0, 8) + '01';
@@ -120,13 +134,18 @@ class ModelUsage {
       if (date >= monthStart) add(monthT, v);
       if (date < from) return;
       if (v.priced === false && v.tokens) unpriced.add(model);
-      const mk = `${source}|${model}`;
-      add(models[mk] || (models[mk] = { key: mk, source, model, ...zero() }), v);
+      // Rows are models (Opus 5.5, GPT-6 Luna); the tool that ran them is a breakdown (via).
+      const c = names.canon(model, source), mk = c.id;
+      const row = models[mk] || (models[mk] = { key: mk, label: c.label, ids: [], via: {}, ...zero() });
+      add(row, v);
+      if (!row.ids.includes(model)) row.ids.push(model);
+      add(row.via[source] || (row.via[source] = zero()), v);
       add(sources[source] || (sources[source] = { key: source, label: SOURCE_LABEL[source] || source, ...zero() }), v);
       add(projects[project] || (projects[project] = { key: project, ...zero() }), v);
-      const day = byDay[date] || (byDay[date] = { sources: {}, models: {} });
+      const day = byDay[date] || (byDay[date] = { sources: {}, models: {}, via: {} });
       add(day.sources[source] || (day.sources[source] = zero()), v);
       add(day.models[mk] || (day.models[mk] = zero()), v);
+      add(day.via[`${mk}|${source}`] || (day.via[`${mk}|${source}`] = zero()), v);
       add(totals, v);
     }
     const tokenRow = (b, model, speed) => {
@@ -161,23 +180,24 @@ class ModelUsage {
 
     // Sessions: Claude Code (from the index) and Codex.
     const cl = this.usage.report(days, projectFilter, table, now);
-    const sessions = cl.sessions.map(x => ({ source: 'claude', id: x.id, project: x.project, first: x.first, last: x.last, models: x.models, requests: x.msgs, tokens: x.in + x.out + x.cw + x.cr, cost: x.cost }));
+    const sessions = cl.sessions.map(x => ({ source: 'claude', id: x.id, project: x.project, first: x.first, last: x.last, models: [...new Set(x.models.map(m => names.label(m, 'claude')))], requests: x.msgs, tokens: x.in + x.out + x.cw + x.cr, cost: x.cost }));
     for (const s of codex) {
       if (!s.last || localDate(s.last) < from) continue;
       if (projectFilter && s.project !== projectFilter) continue;
       let tokens = 0, requests = 0, c = 0; const ms = new Set();
       for (const [k, v] of Object.entries(s.rows)) { const model = k.split('|')[1]; ms.add(model); tokens += v[0] + v[1] + v[3]; requests += v[4]; c += priceCost([v[0], v[1], 0, 0, v[3]], model, 's', table) || 0; }
-      sessions.push({ source: 'codex', id: s.id || path.basename(s.file), project: s.project, first: s.first, last: s.last, models: [...ms], requests, tokens, cost: c });
+      sessions.push({ source: 'codex', id: s.id || path.basename(s.file), project: s.project, first: s.first, last: s.last, models: [...new Set([...ms].map(m => names.label(m, 'codex')))], requests, tokens, cost: c });
     }
     sessions.sort((a, b) => b.cost - a.cost || b.tokens - a.tokens);
 
     const list = o => Object.values(o).sort((a, b) => b.cost - a.cost || b.tokens - a.tokens || b.tasks - a.tasks);
+    const modelOrder = this.order(runs, codex);
     const daysOut = [];
-    if (days > 0) for (let i = days - 1; i >= 0; i--) { const d = localDate(now - i * 86400000); daysOut.push({ date: d, ...(byDay[d] || { sources: {}, models: {} }) }); }
+    if (days > 0) for (let i = days - 1; i >= 0; i--) { const d = localDate(now - i * 86400000); daysOut.push({ date: d, ...(byDay[d] || { sources: {}, models: {}, via: {} }) }); }
     else for (const d of Object.keys(byDay).sort()) daysOut.push({ date: d, ...byDay[d] });
     return {
       days: daysOut, totals, today: todayT, month: monthT,
-      sources: list(sources), models: list(models), projects: list(projects),
+      sources: list(sources), models: list(models), projects: list(projects), modelOrder,
       sessions: sessions.slice(0, 200), sessionCount: sessions.length,
       subagents: cl.subagents, allProjects: [...allProjects].sort(),
       unpriced: [...unpriced], tokenless: Object.values(sources).filter(x => x.tasks && !x.tokens && x.key !== 'claude').map(x => x.key), indexing: cl.indexing,

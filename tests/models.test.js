@@ -78,3 +78,18 @@ test('an unreadable transcript is skipped, not the end of the index', async () =
     assert.strictEqual(Object.values(u.data.daily).reduce((a, b) => a + b[1], 0), 5);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---------- model names ----------
+const names = require('../lib/modelnames');
+test('models are named the same everywhere, variants merged', () => {
+  const c = (m, w) => names.canon(m, w);
+  assert.deepStrictEqual(c('claude-sonnet-5-5-medium', 'gemini'), { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' });
+  assert.deepStrictEqual(c('sonnet', 'claude'), c('claude-sonnet-5-5'));
+  assert.strictEqual(c('claude-haiku-5-5@long').id, 'claude-haiku-5-5');
+  assert.strictEqual(c('claude-opus-5-5[1m]').label, 'Opus 5.5');
+  assert.strictEqual(c('gpt-6-luna', 'codex').label, 'GPT-6 Luna');
+  assert.strictEqual(c('gemini-4-argon-high', 'gemini').label, 'Gemini 4 Argon');
+  assert.strictEqual(c('image', 'gemini').label, 'Gemini image');
+  assert.strictEqual(c('auto', 'copilot').label, 'Copilot auto');
+  assert.strictEqual(c('', 'codex').label, 'Codex default');
+});

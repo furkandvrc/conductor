@@ -33,7 +33,7 @@ const PORT = Number(process.env.CONDUCTOR_PANEL_PORT || 4747);
 const OFFICE_PORT = Number(process.env.CONDUCTOR_OFFICE_PORT || 4748);
 const HOST = '127.0.0.1';
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')).version; } catch { return '?'; } })();
-const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/i18n.js': 'i18n.js' };
+const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/i18n.js': 'i18n.js', '/modelnames.js': '../lib/modelnames.js' };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 
 fs.mkdirSync(STATE, { recursive: true });
@@ -335,6 +335,7 @@ const server = http.createServer(async (req, res) => {
       const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') ?? 30) || 0));
       return json(res, 200, models.report(days, url.searchParams.get('project') || '', loadPricing(PRICING_FILE)));
     }
+    if (p === '/api/modelorder') return json(res, 200, { order: models.order() });
     if (p === '/api/bridge') return json(res, 200, await bridgeStatus(url.searchParams.get('refresh') === '1'));
     if (p === '/api/runs') {
       const runs = readRuns();

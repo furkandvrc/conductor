@@ -93,7 +93,7 @@ select:hover, input:hover { border-color: var(--border-2); }
 .score { padding: 18px 20px 14px; }
 .score-head { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 14px; }
 .score-head h2 { margin: 0; }
-.staff { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 12px; height: 38px; }
+.staff { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 12px; height: 38px; }
 .staff .who { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .staff .who .sw { flex: none; }
 .lane { position: relative; height: 100%; margin-right: 8px; }
@@ -105,7 +105,7 @@ select:hover, input:hover { border-color: var(--border-2); }
 .mark.bad::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: var(--bad); }
 .mark.on { background: var(--brass); animation: breathe 1.8s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .5; } }
-.axis { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; margin-top: 2px; }
+.axis { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; margin-top: 2px; }
 .axis .ticks { position: relative; height: 18px; margin-right: 8px; font-size: 11px; color: var(--ink-3); }
 .axis .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .axis .ticks span.end { transform: translateX(-100%); color: var(--brass); font-weight: 600; }
@@ -291,3 +291,11 @@ dialog header b { font: 500 19px/1.2 var(--display); }
 .how { margin: 0; padding-left: 20px; color: var(--ink-2); display: flex; flex-direction: column; gap: 8px; }
 .msg-err.small { font-size: 12.5px; }
 .umeter .meter { margin-top: 0; }
+
+/* model first, the tool that ran it in small type */
+.via { font-size: 11px; color: var(--ink-3); font-weight: 400; margin-left: 6px; white-space: nowrap; }
+.vias { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; }
+.vias .via { margin-left: 0; font-size: 12px; }
+.who-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.who-txt .via { margin-left: 0; overflow: hidden; text-overflow: ellipsis; }
+.staff .who-txt .clamp1 { color: var(--ink); }

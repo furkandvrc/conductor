@@ -63,14 +63,19 @@ const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Typ
 
 // ───────────────────────── identity & colors ─────────────────────────
 // Categorical slots in fixed order per entity (validated reference palette, light and dark).
-const MODEL_ORDER = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-haiku-4-5'];
-const modelBase = m => m.replace(/@long$/, '');
-const modelColor = m => { const i = MODEL_ORDER.indexOf(modelBase(m)); return i >= 0 ? `var(--s${i + 1})` : 'var(--sx)'; };
-function modelName(m) {
-  const long = m.endsWith('@long');
-  const parts = modelBase(m).replace(/^claude-/, '').split('-');
-  const fam = parts.shift() || m;
-  return fam[0].toUpperCase() + fam.slice(1) + (parts.length ? ' ' + parts.join('.') : '') + (long ? ' (>100K)' : '');
+// Models are named and coloured the same everywhere (lib/modelnames.js, served as /modelnames.js).
+// Colours follow the all-time model order from the server, so a model keeps its colour.
+const MN = window.ModelNames;
+let MORDER = [];
+const loadModelOrder = async () => { try { MORDER = (await api('/api/modelorder')).order || []; } catch {} };
+const mcolorId = id => { const i = MORDER.indexOf(id); return i >= 0 && i < 8 ? `var(--s${i + 1})` : 'var(--sx)'; };
+const mcolor = (m, w) => mcolorId(MN.canon(m, w).id);
+const modelName = m => MN.label(m, 'claude');
+const modelColor = m => mcolor(m, 'claude');
+// A model pill, with the tool that ran it in small type ("Sonnet 5.5 · Antigravity").
+function mpill(model, worker) {
+  const c = MN.canon(model, worker);
+  return h('span', { class: 'pill' }, h('i', { class: 'sw', style: `background:${mcolorId(c.id)}` }), c.label, worker ? h('span', { class: 'via' }, TOOL_NAME[worker] || (WK[worker] || { label: worker }).label) : null);
 }
 const TOKEN_SERIES = () => [
   { key: 'in', label: t('tok.in'), color: 'var(--s1)' },
@@ -226,7 +231,7 @@ function openRun(r) {
   const logBox = h('pre', {}, '');
   const name = !r.running && r.log ? r.log.split('/').pop() : '';
   openDialog(t('tk.detail'),
-    h('div', { class: 'bar' }, wpill(r.worker), h('span', { class: 'pill box mono' }, r.model || '–'), status(r), h('span', { class: 'pill box' }, r.running ? elapsed(r) : dur(r.secs)), r.write ? h('span', { class: 'pill box' }, t('common.write')) : null, r.project ? h('span', { class: 'pill box' }, r.project) : null, h('span', { class: 'note' }, dt(r.t))),
+    h('div', { class: 'bar' }, mpill(r.model, r.worker), status(r), h('span', { class: 'pill box' }, r.running ? elapsed(r) : dur(r.secs)), r.write ? h('span', { class: 'pill box' }, t('common.write')) : null, r.project ? h('span', { class: 'pill box' }, r.project) : null, h('span', { class: 'note' }, dt(r.t))),
     h('h3', {}, t('tk.task')), h('pre', {}, r.task || (r.legacy ? t('tk.noText') : t('tk.empty2'))),
     h('h3', {}, t('tk.report')), h('pre', {}, r.report || (r.running ? t('tk.reportLater') : t('tk.empty2'))),
     name ? [h('h3', {}, t('tk.log') + ' ', h('button', { class: 'btn', onclick: async e => {
@@ -236,7 +241,7 @@ function openRun(r) {
 }
 
 // ───────────────────────── pages ─────────────────────────
-const state = { usDays: 30, usProject: '', usSource: '', usMetric: 'cost', taskWorker: '', taskStatus: '', taskQuery: '', taskDays: 7, scoreDays: 7 };
+const state = { usDays: 30, usProject: '', usModel: '', usMetric: 'cost', taskModel: '', taskWorker: '', taskStatus: '', taskQuery: '', taskDays: 7, scoreDays: 7 };
 const RANGES = () => [[1, t('range.24h')], [7, t('common.days', { n: 7 })], [30, t('common.days', { n: 30 })], [0, t('common.all')]];
 
 function setupCard(st) {
@@ -271,13 +276,20 @@ function scoreCard(runs, active) {
     const days = state.scoreDays || 30, now = Date.now() / 1000, span = days * 86400, from = now - span;
     const pos = v => (Math.max(from, v) - from) / span * 100;
     const done = runs.filter(r => !r.legacy && r.t >= from), shown = [...done, ...active];
-    const ids = [...WK_ORDER.filter(id => WK[id].usable), ...new Set(shown.map(r => r.worker).filter(id => !WK[id] || !WK[id].usable))];
+    // One lane per model that worked in this range (the tools that ran it in small type).
+    const lanes = new Map();
+    for (const r of shown) {
+      const c = MN.canon(r.model, r.worker);
+      const l = lanes.get(c.id) || lanes.set(c.id, { id: c.id, label: c.label, via: new Set(), n: 0 }).get(c.id);
+      l.via.add(TOOL_NAME[r.worker] || (WK[r.worker] || { label: r.worker }).label); l.n++;
+    }
+    const ids = [...lanes.values()].sort((a, b) => (MORDER.indexOf(a.id) + 1 || 999) - (MORDER.indexOf(b.id) + 1 || 999));
     const ok = done.filter(r => r.rc === 0).length;
     const ticks = scoreTicks(days, from, span).filter(k => pos(k.at) < 92);
     const lines = ticks.map(k => h('i', { class: 'tickline', style: `left:${pos(k.at)}%` }));
     const mark = r => {
       const end = r.running ? now : r.t, left = pos(end - (r.secs || 0));
-      const c = (WK[r.worker] || {}).color || 'var(--sx)', name = (WK[r.worker] || {}).label || r.worker;
+      const c = mcolor(r.model, r.worker), name = `${MN.label(r.model, r.worker)} · ${TOOL_NAME[r.worker] || (WK[r.worker] || { label: r.worker }).label}`;
       return h('button', { class: 'mark' + (r.running ? ' on' : r.rc ? ' bad' : ''), style: `left:${left}%;width:${pos(end) - left}%;--c:${c}`, 'aria-label': `${name}, ${dt(end)}, ${r.running ? t('tk.running') : r.rc ? t('tk.fail') : t('tk.ok')}: ${(r.task || '').slice(0, 80)}`,
         onclick: () => openRun(r), onmouseleave: hideTip,
         onmousemove: e => showTip(e, `${name}, ${dt(end)}`, [[t('col.status'), c, r.running ? t('tk.running') : r.rc ? failText(r) : t('common.ok')], [t('col.duration'), c, dur(r.running ? now - r.t : r.secs)]], null, r.task) });
@@ -286,9 +298,9 @@ function scoreCard(runs, active) {
       h('div', { class: 'score-head' },
         h('h2', {}, t('score.title'), h('small', {}, done.length ? t('score.sub', { n: NF.format(done.length), pct: pct(ok / done.length), time: dur(done.reduce((a, r) => a + (r.secs || 0), 0)) }) : t('score.empty'))),
         seg(RANGES().slice(0, 3), days, v => { state.scoreDays = v; draw(); })),
-      ids.map(id => h('div', { class: 'staff' },
-        h('div', { class: 'who', title: (WK[id] || {}).label || id }, h('i', { class: 'sw', style: `background:${(WK[id] || {}).color || 'var(--sx)'}` }), (WK[id] || {}).label || id),
-        h('div', { class: 'lane' }, lines.map(l => l.cloneNode()), shown.filter(r => r.worker === id).map(mark)))),
+      ids.length ? ids.map(l => h('div', { class: 'staff' },
+        h('div', { class: 'who', title: `${l.label} · ${[...l.via].join(', ')}` }, h('i', { class: 'sw', style: `background:${mcolorId(l.id)}` }), h('span', { class: 'who-txt' }, h('span', { class: 'clamp1' }, l.label), h('span', { class: 'via' }, [...l.via].join(', ')))),
+        h('div', { class: 'lane' }, lines.map(x => x.cloneNode()), shown.filter(r => MN.canon(r.model, r.worker).id === l.id).map(mark)))) : h('div', { class: 'empty' }, t('score.emptyLanes')),
       h('div', { class: 'axis' }, h('span', {}), h('div', { class: 'ticks' }, ticks.filter((_, i) => i % Math.ceil(ticks.length / Math.max(1, Math.floor((Math.min(innerWidth, 1280) - 230) / 64))) === 0).map(k => h('span', { style: `left:${pos(k.at)}%` }, k.label)), h('span', { class: 'end', style: 'left:100%' }, t('score.now')))),
       h('div', { class: 'score-key' }, h('span', {}, h('i', {}), t('tk.ok')), h('span', {}, h('i', { class: 'bad' }), t('tk.fail')), h('span', {}, h('i', { class: 'on' }), t('tk.running')))]));
   };
@@ -298,7 +310,7 @@ function scoreCard(runs, active) {
 function nowCard(active) {
   if (!active.length) return null;
   return h('section', { class: 'card now' }, h('h2', {}, t('now.title')), active.map(r => h('div', { class: 'now-row', tabindex: '0', role: 'button', onclick: () => openRun(r), onkeydown: e => { if (e.key === 'Enter') openRun(r); } },
-    h('i', { class: 'pulse', 'aria-hidden': 'true' }), wpill(r.worker), h('span', { class: 'clamp1' }, r.task || '–'), r.project ? h('span', { class: 'note' }, r.project) : null, h('span', { class: 'note num' }, elapsed(r)))));
+    h('i', { class: 'pulse', 'aria-hidden': 'true' }), mpill(r.model, r.worker), h('span', { class: 'clamp1' }, r.task || '–'), r.project ? h('span', { class: 'note' }, r.project) : null, h('span', { class: 'note num' }, elapsed(r)))));
 }
 
 async function pageOverview() {
@@ -317,25 +329,27 @@ async function pageOverview() {
     h('div', { class: 'ledger' },
       kpi(t('ov.today'), usd(m.today.cost), t('ov.tokensTasks', { tokens: tok(m.today.tokens), tasks: NF.format(m.today.tasks) }), budgetMeter(m.today.cost, +c.CONDUCTOR_BUDGET_DAILY)),
       kpi(t('ov.month'), usd(m.month.cost), t('ov.tokens', { tokens: tok(m.month.tokens) }), budgetMeter(m.month.cost, +c.CONDUCTOR_BUDGET_MONTHLY)),
-      kpi(t('ov.tokens30'), tok(T.tokens), t('ov.sourcesSub', { n: NF.format(m.sources.filter(x => x.tokens).length) })),
+      kpi(t('ov.tokens30'), tok(T.tokens), t('ov.modelsSub', { n: NF.format(m.models.length) })),
       kpi(t('ov.delegated30'), NF.format(T.tasks), T.tasks ? t('ov.delegatedKpi', { pct: pct(T.ok / T.tasks), time: dur(T.secs) }) : t('ov.noTasksShort'))),
     h('p', { class: 'note cost-note' }, t('cost.noteAll'), ' ', h('a', { href: '#/usage' }, t('ov.toUsage'))),
     h('div', { class: 'grid g2 mt' },
-      card(t('ov.dailyCost'), t('ov.bySource'), h('div', { class: 'chart', id: 'cCost' })),
-      acc && acc.accounts && acc.accounts.length ? accountsMini(acc) : card(t('ov.bySourceTitle'), t('common.days', { n: 30 }), sourceBars(m.sources, 'cost'))),
+      card(t('ov.dailyCost'), t('ov.byModel'), h('div', { class: 'chart', id: 'cCost' })),
+      acc && acc.accounts && acc.accounts.length ? accountsMini(acc) : card(t('ov.byModelTitle'), t('common.days', { n: 30 }), modelBars(m.models, 'cost'))),
     h('div', { class: 'mt' }, scoreCard(runs, active)),
     h('div', { class: 'grid g2 mt' },
       card(t('ov.recent'), t('common.days', { n: 7 }), recent.length ? h('div', {}, recent.map(r => h('div', { class: 'bar recent', tabindex: '0', role: 'button', onclick: () => openRun(r), onkeydown: e => { if (e.key === 'Enter') openRun(r); } },
-        wpill(r.worker), h('span', { class: 'clamp1' }, r.task || r.model || '–'), status(r), h('span', { class: 'note' }, rel(r.t))))) : h('div', { class: 'empty' }, finished.length ? [t('ov.noRecent'), ' ', h('a', { href: '#/tasks' }, t('ov.allTasks'))] : t('ov.noTasks'))),
+        mpill(r.model, r.worker), h('span', { class: 'clamp1' }, r.task || '–'), status(r), h('span', { class: 'note' }, rel(r.t))))) : h('div', { class: 'empty' }, finished.length ? [t('ov.noRecent'), ' ', h('a', { href: '#/tasks' }, t('ov.allTasks'))] : t('ov.noTasks'))),
       card(t('ov.projects'), t('ov.projectsSub'), hbars(m.projects.filter(p => p.cost > 0).slice(0, 7).map(p => ({ label: p.key, value: p.cost })), usd))),
   ));
   usageChart($('#cCost'), m, 'cost', '', 200);
 }
 
 // ───────────── usage of every model ─────────────
-const SRC = id => WK[id] || { label: id, color: 'var(--sx)' };
-const srcPill = id => h('span', { class: 'pill' }, h('i', { class: 'sw', style: `background:${SRC(id).color}` }), SRC(id).label);
-const prettyModel = (source, m) => (source === 'claude' && /^claude-/.test(m) ? modelName(m) : m);
+// Models are what the page is about (Opus 5.5, GPT-6 Luna, Gemini image); the tool that ran
+// them (Claude Code, Codex, Antigravity…) is shown as "via".
+// The tool, named as a tool: the "gemini" worker is the Antigravity CLI (Gemini is a model family).
+const TOOL_NAME = { gemini: 'Antigravity' };
+const SRC = id => ({ color: 'var(--sx)', ...(WK[id] || {}), label: TOOL_NAME[id] || (WK[id] || {}).label || id });
 const METRIC = {
   cost: { fmt: v => usd(v), axis: usdAxis },
   tokens: { fmt: v => tok(v), axis: v => tok(v) },
@@ -343,21 +357,22 @@ const METRIC = {
 };
 // Cost of a row; a row that is partly unpriced (e.g. Claude plus Codex tokens) shows its priced part with a mark.
 const costCell = (v, r) => (!r.tokens ? '–' : r.priced ? usd(v) : v > 0 ? h('span', { title: t('us.partPriced') }, usd(v), h('sup', { class: 'note' }, ' +')) : h('span', { class: 'note', title: t('us.unpricedTip') }, t('us.noPrice')));
-const modelPalette = i => (i < 8 ? `var(--s${i + 1})` : 'var(--sx)');
-// Daily stacked columns, by source, or by model inside one source.
-function usageChart(el, u, metric, source, height = 230) {
-  const series = source
-    ? u.models.filter(x => x.source === source).map((x, i) => ({ key: x.key, label: prettyModel(x.source, x.model), color: x.source === 'claude' ? modelColor(x.model) : modelPalette(i) }))
-    : u.sources.map(x => ({ key: x.key, label: SRC(x.key).label, color: SRC(x.key).color }));
+const viaList = row => h('span', { class: 'via' }, Object.keys(row.via || {}).map(w => SRC(w).label).join(', '));
+// Daily stacked columns: by model, or, for one model, by the tool that ran it.
+function usageChart(el, u, metric, model, height = 230) {
+  const row = model && u.models.find(x => x.key === model);
+  const series = row
+    ? Object.keys(row.via).map(w => ({ key: `${row.key}|${w}`, label: SRC(w).label, color: SRC(w).color }))
+    : u.models.map(x => ({ key: x.key, label: x.label, color: mcolorId(x.key) }));
   const days = u.days.map(d => d.date);
   stackedBars(el, {
     labels: days, height, series,
-    data: (i, k) => ((source ? u.days[i].models : u.days[i].sources)[k] || {})[metric] || 0,
+    data: (i, k) => ((row ? u.days[i].via : u.days[i].models)[k] || {})[metric] || 0,
     fmt: METRIC[metric].fmt, axisFmt: METRIC[metric].axis,
     xfmt: days.length > 120 ? d => d.slice(0, 7) : dayLabel, xtitle: dayTitle, aria: t('us.chart.' + metric),
   });
 }
-const sourceBars = (sources, metric) => hbars(sources.filter(x => x[metric] > 0).map(x => ({ label: SRC(x.key).label, value: x[metric], color: SRC(x.key).color })), METRIC[metric].fmt);
+const modelBars = (models, metric) => hbars(models.filter(x => x[metric] > 0).map(x => ({ label: x.label, value: x[metric], color: mcolorId(x.key) })), METRIC[metric].fmt);
 
 async function pageUsage() {
   const seq = routeSeq;
@@ -365,42 +380,43 @@ async function pageUsage() {
   const [u] = await Promise.all([api('/api/models?' + q), loadWorkers()]);
   if (seq !== routeSeq) return;
   setIdx(u.indexing);
-  const src = state.usSource && u.sources.some(x => x.key === state.usSource) ? state.usSource : '';
-  const T = src ? u.sources.find(x => x.key === src) : u.totals;
-  const models = src ? u.models.filter(x => x.source === src) : u.models;
-  const sessions = src ? u.sessions.filter(x => x.source === src) : u.sessions;
-  // A source without that measure (Codex has no price, Antigravity no token counts) falls back to one it has.
+  const row = state.usModel && u.models.find(x => x.key === state.usModel);
+  const sel = row ? row.key : '';
+  const T = row || u.totals;
+  const sessions = row ? u.sessions.filter(x => x.models.includes(row.label)) : u.sessions;
+  // A model without that measure (no price, no token counts) falls back to one it has.
   const metric = T[state.usMetric] > 0 ? state.usMetric : T.tokens > 0 ? 'tokens' : T.tasks > 0 ? 'tasks' : state.usMetric;
   const cacheIn = T.in + T.cw + T.cr;
 
-  const chip = (key, label, x) => h('button', { class: 'chip' + (key === src ? ' on' : ''), 'aria-pressed': String(key === src), onclick: () => { state.usSource = key; route(); } },
-    h('span', { class: 'chip-name' }, key ? h('i', { class: 'sw', style: `background:${SRC(key).color}` }) : null, label),
+  const chip = (key, label, x) => h('button', { class: 'chip' + (key === sel ? ' on' : ''), 'aria-pressed': String(key === sel), onclick: () => { state.usModel = key; route(); } },
+    h('span', { class: 'chip-name' }, key ? h('i', { class: 'sw', style: `background:${mcolorId(key)}` }) : null, label),
     h('span', { class: 'chip-val' }, x.cost ? usd(x.cost) : x.tokens ? tok(x.tokens) + ' ' + t('us.tok') : `${NF.format(x.tasks)} ${t('us.tasksWord')}`));
   const projectSel = h('select', { 'aria-label': t('col.project'), onchange: e => { state.usProject = e.target.value; route(); } },
     h('option', { value: '' }, t('common.allProjects')), u.allProjects.map(p => h('option', { value: p, selected: p === state.usProject ? true : null }, p)));
   const chartBox = h('div', { class: 'chart' });
   const metricSeg = seg([['cost', t('us.m.cost')], ['tokens', t('us.m.tokens')], ['tasks', t('us.m.tasks')]], metric, v => { state.usMetric = v; route(); });
   const mixParts = TOKEN_SERIES().map(x => ({ label: x.label, color: x.color, value: T[x.key] }));
+  const viaRows = row ? Object.entries(row.via).map(([w, v]) => ({ key: w, ...v })) : u.sources;
 
   main.replaceChildren(h('div', {},
     pageHead(t('us.title'), t('us.sub'),
       seg([[1, t('range.24h')], [7, t('common.days', { n: 7 })], [30, t('common.days', { n: 30 })], [90, t('common.days', { n: 90 })], [0, t('common.all')]], state.usDays, v => { state.usDays = v; route(); }), projectSel),
-    h('div', { class: 'chips', role: 'group', 'aria-label': t('us.sources') }, chip('', t('us.allSources'), u.totals), u.sources.map(x => chip(x.key, SRC(x.key).label, x))),
+    h('div', { class: 'chips', role: 'group', 'aria-label': t('us.modelsGroup') }, chip('', t('us.allModels'), u.totals), u.models.map(x => chip(x.key, x.label, x))),
     h('div', { class: 'ledger' },
       kpi(t('us.cost'), T.tokens && !T.priced && !T.cost ? t('us.noPrice') : usd(T.cost), T.priced || !T.tokens ? t('us.costSub') : t('us.partPricedShort')),
       kpi(t('us.tokens'), tok(T.tokens), T.tokens ? (T.in + T.out + T.cr > 0 ? t('us.tokensSub', { out: tok(T.out), cache: pct(T.cr / Math.max(1, cacheIn)) }) : t('us.totalOnly')) : t('us.noTokens')),
       kpi(t('us.requests'), NF.format(T.requests), t('us.requestsSub')),
       kpi(t('us.tasks'), NF.format(T.tasks), T.tasks ? t('us.tasksSub', { pct: pct(T.ok / T.tasks), time: dur(T.secs) }) : t('us.noTasks'))),
     u.unpriced.length ? h('div', { class: 'card warnbox' }, t('us.unpriced', { list: u.unpriced.join(', ') }), ' ', h('a', { href: '#/settings' }, t('us.setPrice'))) : null,
-    h('section', { class: 'card mt' }, h('div', { class: 'card-head' }, h('h2', {}, t('us.chart.' + metric), h('small', {}, src ? t('us.byModel') : t('us.bySource'))), metricSeg), chartBox),
+    h('section', { class: 'card mt' }, h('div', { class: 'card-head' }, h('h2', {}, t('us.chart.' + metric), h('small', {}, row ? t('us.byTool') : t('us.byModel'))), metricSeg), chartBox),
     h('div', { class: 'grid g2 mt' },
-      card(src ? t('us.shareModels') : t('us.shareSources'), t('us.m.' + metric), src
-        ? hbars(models.filter(x => x[metric] > 0).map((x, i) => ({ label: prettyModel(x.source, x.model), value: x[metric], color: x.source === 'claude' ? modelColor(x.model) : modelPalette(i) })), METRIC[metric].fmt)
-        : sourceBars(u.sources, metric)),
-      card(t('ov.tokenMix'), src ? SRC(src).label : t('us.allSources'), T.tokens && cacheIn + T.out ? stackLine(mixParts) : h('div', { class: 'empty' }, t('us.noSplit')))),
+      card(row ? t('us.viaTitle', { m: row.label }) : t('us.shareModels'), t('us.m.' + metric), row
+        ? hbars(viaRows.filter(x => x[metric] > 0).map(x => ({ label: SRC(x.key).label, value: x[metric], color: SRC(x.key).color })), METRIC[metric].fmt)
+        : modelBars(u.models, metric)),
+      card(t('ov.tokenMix'), row ? row.label : t('us.allModels'), T.tokens && cacheIn + T.out ? stackLine(mixParts) : h('div', { class: 'empty' }, t('us.noSplit')))),
     h('div', { class: 'grid mt' }, card(t('us.models'), t('us.modelsSub'), table([
-      { key: 'source', label: t('us.source'), fmt: v => srcPill(v) },
-      { key: 'model', label: t('col.model'), fmt: (v, r) => h('span', { class: 'mono' }, prettyModel(r.source, v)) },
+      { key: 'label', label: t('col.model'), fmt: (v, r) => h('span', { class: 'pill' }, h('i', { class: 'sw', style: `background:${mcolorId(r.key)}` }), v) },
+      { key: 'via', label: t('us.via'), nosort: true, fmt: (_, r) => viaList(r) },
       { key: 'requests', label: t('us.requests'), num: true, fmt: v => (v ? NF.format(v) : '–') },
       { key: 'tasks', label: t('us.tasks'), num: true, fmt: (v, r) => (v ? [NF.format(v), h('span', { class: 'note' }, ` · ${pct(r.ok / v)}`)] : '–') },
       { key: 'in', label: t('col.in'), num: true, fmt: v => (v ? tok(v) : '–') },
@@ -409,24 +425,32 @@ async function pageUsage() {
       { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => (v ? tok(v) : '–') },
       { key: 'cost', label: t('col.cost'), num: true, fmt: costCell },
       { key: 'secs', label: t('us.time'), num: true, fmt: v => (v ? dur(v) : '–') },
-    ], models, { sort: metric === 'tasks' ? 'tasks' : metric, empty: t('us.empty') }))),
-    u.tokenless.length && !src ? h('p', { class: 'note' }, t('us.tokenless', { list: u.tokenless.map(x => SRC(x).label).join(', ') })) : null,
+    ], row ? [row] : u.models, { sort: metric === 'tasks' ? 'tasks' : metric, empty: t('us.empty'), onRow: r => { state.usModel = state.usModel === r.key ? '' : r.key; route(); } }))),
+    u.tokenless.length && !row ? h('p', { class: 'note' }, t('us.tokenless', { list: u.tokenless.map(x => SRC(x).label).join(', ') })) : null,
     h('div', { class: 'grid g2 mt' },
-      card(t('cl.projects'), null, table([
+      card(t('us.tools'), t('us.toolsSub'), table([
+        { key: 'key', label: t('us.via'), fmt: v => h('span', { class: 'pill' }, h('i', { class: 'sw', style: `background:${SRC(v).color}` }), SRC(v).label) },
+        { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => (v ? tok(v) : '–') },
+        { key: 'tasks', label: t('us.tasks'), num: true, fmt: v => (v ? NF.format(v) : '–') },
+        { key: 'cost', label: t('col.cost'), num: true, fmt: costCell },
+      ], viaRows, { sort: metric === 'tasks' ? 'tasks' : metric, empty: t('us.empty') })),
+      card(t('cl.projects'), row ? t('us.projectsAllModels') : null, table([
         { key: 'key', label: t('col.project') },
         { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => (v ? tok(v) : '–') },
         { key: 'tasks', label: t('us.tasks'), num: true, fmt: v => (v ? NF.format(v) : '–') },
         { key: 'cost', label: t('col.cost'), num: true, fmt: costCell },
-      ], src ? [] : u.projects, { sort: metric === 'tasks' ? 'tasks' : metric, limit: 30, empty: src ? t('us.projectsAll') : t('us.empty') })),
-      card(t('cl.sessions'), t('us.sessionsSub', { n: NF.format(u.sessionCount) }), table([
-        { key: 'last', label: t('col.last'), fmt: v => dt(v), sortv: r => r.last },
-        { key: 'source', label: t('us.source'), fmt: v => srcPill(v) },
-        { key: 'project', label: t('col.project') },
-        { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => tok(v) },
-        { key: 'cost', label: t('col.cost'), num: true, fmt: (v, r) => (r.source === 'claude' || v ? usd(v) : '–') },
-      ], sessions, { sort: 'cost', limit: 50, empty: t('us.empty') }))),
+      ], u.projects, { sort: metric === 'tasks' ? 'tasks' : metric, limit: 30, empty: t('us.empty') }))),
+    h('div', { class: 'grid mt' }, card(t('cl.sessions'), t('us.sessionsSub', { n: NF.format(sessions.length) }), table([
+      { key: 'last', label: t('col.last'), fmt: v => dt(v), sortv: r => r.last },
+      { key: 'models', label: t('col.models'), nosort: true, fmt: v => v.join(', ') },
+      { key: 'source', label: t('us.via'), fmt: v => h('span', { class: 'via' }, SRC(v).label) },
+      { key: 'project', label: t('col.project') },
+      { key: 'requests', label: t('us.requests'), num: true, fmt: v => NF.format(v) },
+      { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => tok(v) },
+      { key: 'cost', label: t('col.cost'), num: true, fmt: (v, r) => (r.source === 'claude' || v ? usd(v) : '–') },
+    ], sessions, { sort: 'cost', limit: 50, empty: t('us.empty') }))),
   ));
-  usageChart(chartBox, u, metric, src);
+  usageChart(chartBox, u, metric, sel);
 }
 
 function runsChart(el, runs, n) {
@@ -509,7 +533,7 @@ async function pageWorkers() {
     h('div', { class: 'grid g2' }, sorted.map(card), h('section', { class: 'card wcard add' }, h('h2', {}, t('ep.add'), h('small', {}, t('ep.addSub'))), endpointForm(null, () => route()))),
     h('div', { class: 'grid mt' }, card2(t('wk.daily'), t('wk.dailySub'), h('div', { class: 'chart', id: 'cRuns' }))),
     h('div', { class: 'grid mt' }, card2(t('wk.modelUse'), t('common.days', { n: 30 }), table([
-      { key: 'worker', label: t('col.worker'), fmt: v => wpill(v) }, { key: 'model', label: t('col.model'), fmt: v => h('span', { class: 'mono' }, v || '–') },
+      { key: 'model', label: t('col.model'), sortv: r => MN.label(r.model, r.worker), fmt: (v, r) => mpill(v, r.worker) },
       { key: 'runs', label: t('col.runs'), num: true }, { key: 'ok', label: t('col.success'), num: true, sortv: r => r.ok / r.runs, fmt: (_, r) => pct(r.ok / r.runs) },
       { key: 'secs', label: t('col.avg'), num: true, sortv: r => r.secs / r.runs, fmt: (_, r) => dur(r.secs / r.runs) },
     ], Object.values(byModel), { sort: 'runs' }))),
@@ -572,20 +596,20 @@ async function pageTasks() {
   const inRange = runs.filter(r => state.taskDays ? !r.legacy && r.t >= since : true);
   const draw = () => {
     const q = state.taskQuery.toLowerCase();
-    const rows = inRange.filter(r => (!state.taskWorker || r.worker === state.taskWorker) &&
+    const rows = inRange.filter(r => (!state.taskModel || MN.canon(r.model, r.worker).id === state.taskModel) &&
       (!state.taskStatus || (state.taskStatus === 'ok' ? r.rc === 0 : r.rc !== 0)) &&
       (!q || `${r.task} ${r.report} ${r.project} ${r.model}`.toLowerCase().includes(q)));
     box.replaceChildren(table([
       { key: 't', label: t('col.time'), fmt: v => h('span', { class: 'nw' }, dt(v)) },
-      { key: 'worker', label: t('col.worker'), fmt: v => wpill(v) },
-      { key: 'model', label: t('col.model'), fmt: v => h('span', { class: 'mono nw' }, v || '–') },
+      { key: 'model', label: t('col.model'), sortv: r => MN.label(r.model, r.worker), fmt: (v, r) => h('span', { class: 'nw' }, mpill(v, r.worker)) },
       { key: 'project', label: t('col.project'), fmt: v => h('span', { class: 'nw' }, v || '–') },
       { key: 'task', label: t('col.task'), nosort: true, fmt: (v, r) => h('div', { class: 'clamp' }, v || (r.legacy ? t('tk.legacy') : '–')) },
       { key: 'rc', label: t('col.status'), fmt: (_, r) => status(r) },
       { key: 'secs', label: t('col.duration'), num: true, fmt: v => h('span', { class: 'nw' }, dur(v)) },
     ], rows, { sort: 't', onRow: openRun, empty: inRange.length ? t('tk.empty') : runs.length ? h('span', {}, t('tk.emptyRange'), ' ', h('button', { class: 'btn', onclick: () => { state.taskDays = 0; route(); } }, t('tk.showAll'))) : t('ov.noTasks') }));
   };
-  const wsel = h('select', { 'aria-label': t('col.worker'), onchange: e => { state.taskWorker = e.target.value; draw(); } }, h('option', { value: '' }, t('tk.allWorkers')), WK_ORDER.map(id => h('option', { value: id, selected: state.taskWorker === id ? true : null }, WK[id].label)));
+  const modelOpts = [...new Map(inRange.map(r => { const c = MN.canon(r.model, r.worker); return [c.id, c.label]; })).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const wsel = h('select', { 'aria-label': t('col.model'), onchange: e => { state.taskModel = e.target.value; draw(); } }, h('option', { value: '' }, t('tk.allModels')), modelOpts.map(([id, label]) => h('option', { value: id, selected: state.taskModel === id ? true : null }, label)));
   const ssel = h('select', { 'aria-label': t('col.status'), onchange: e => { state.taskStatus = e.target.value; draw(); } }, h('option', { value: '' }, t('tk.allStatus')), h('option', { value: 'ok', selected: state.taskStatus === 'ok' ? true : null }, t('tk.ok')), h('option', { value: 'fail', selected: state.taskStatus === 'fail' ? true : null }, t('tk.fail')));
   const search = h('input', { type: 'search', placeholder: t('tk.search'), value: state.taskQuery, 'aria-label': t('tk.search'), oninput: e => { state.taskQuery = e.target.value; draw(); } });
   main.replaceChildren(h('div', {},
@@ -917,4 +941,4 @@ async function pollLive() {
 pollLive(); setInterval(pollLive, 4000);
 document.addEventListener('visibilitychange', pollLive);
 setInterval(() => document.querySelectorAll('.elapsed').forEach(el => { el.textContent = dur(Date.now() / 1000 - +el.dataset.t); }), 1000);
-route();
+loadModelOrder().then(route);

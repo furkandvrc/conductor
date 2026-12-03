@@ -65,11 +65,11 @@ machine. The interface is in English and Turkish.
 | Page | What you get |
 |---|---|
 | **Overview** | what is running now, today and this month across all models (with budgets), tokens and delegated tasks of the last 30 days, daily cost, each Claude account's 5-hour and weekly use, a timeline of every worker's tasks, recent tasks, projects, setup checklist |
-| **Usage** | every model in one place: Claude Code (from its transcripts), Codex (its session files and the token totals of delegated Codex runs) and every delegated task by worker and model. Filter by source and project, 24 hours to all time; cost, token and task charts; model, project and session tables |
+| **Usage** | every model you use in one place (Opus 5.5, Sonnet 5.5, GPT-6 Luna, Gemini image…), whichever tool ran it: Claude Code sessions (their transcripts), Codex (its session files and the token totals of delegated Codex runs) and every delegated task. One row per model with the tools that ran it; click one to see it alone. 24 hours to all time, project filter, cost, token and task charts, tool, project and session tables |
 | **Workers** | turn each worker on or off; set its model (loaded from the CLI or the endpoint) and role; add, edit, test and delete endpoints; per-worker stats |
 | **Accounts** | each Claude account's 5-hour and weekly use with reset times (refreshed by itself, no tokens spent), switch and "make main" buttons, the switch history, which connectors and browsers the account bridge shares, and the switching and sharing settings |
 | **Tasks** | running tasks with a live timer, then delegated tasks by time range (last 7 days first), searchable; open one to see the brief, the report and the full log |
-| **Office** | [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) embedded: your sessions and workers as pixel characters (optional) |
+| **Office** | [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) embedded: your sessions and workers as pixel characters, named after the model doing the work (optional) |
 | **Settings** | orchestrator (automatic, Claude Code or Codex) and one-click installation into each host; timeout; budgets; prices; office switches |
 
 **About the cost figures:** they come from Claude Code's own transcripts (`~/.claude/projects`),

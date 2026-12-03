@@ -50,9 +50,10 @@ roster() {  # seat every enabled, usable worker as an idle character
 office_start() {
   up "$OURL" && { echo "office: running at $OURL"; return 0; }
   command -v pixel-agents >/dev/null || { echo "office: pixel-agents not installed — npm install -g pixel-agents" >&2; return 3; }
-  # one-name labels (Claude / Gemini / Cursor …); re-applied after a pixel-agents update
+  # one-name labels, named after models (Opus 5.5 / Sonnet 5.5 / GPT-6 Luna …); re-applied after a pixel-agents update
   [ -n "${CONDUCTOR_OFFICE_HIDE+x}" ] && export CONDUCTOR_OFFICE_HIDE   # folders to hide (from conductor.env)
   CONDUCTOR_OFFICE_WORKERS="$("$here/bin/delegate" labels 2>/dev/null)"; export CONDUCTOR_OFFICE_WORKERS
+  CONDUCTOR_OFFICE_MAIN="$("$here/bin/delegate" main-label 2>/dev/null)"; export CONDUCTOR_OFFICE_MAIN
   python3 -I "$here/scripts/patch-pixel-agents.py" >>"$ROOT/pixel-agents.log" 2>&1
   # workers are external sessions: Pixel Agents only adopts them with "Watch All Sessions" on
   [ -n "${CONDUCTOR_OFFICE_AREA+x}" ] && export CONDUCTOR_OFFICE_AREA

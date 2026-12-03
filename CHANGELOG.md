@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.13.0
+
+### Changed
+
+- **Models first, tools second.** Claude Code, Codex and Antigravity are tools; what does the work
+  is the model. The dashboard and the office now name the model (Opus 5.5, Sonnet 5.5, GPT-6 Luna,
+  Gemini image) and show the tool that ran it in small type ("Sonnet 5.5 · Antigravity").
+  - Usage: one row and one chip per model, with the tools that ran it; the same model run by two
+    tools (Sonnet 5.5 through Antigravity and through Claude Code) is one row. Click a model to see
+    it alone, split by tool. Effort variants and date stamps are merged (`claude-sonnet-5-5-medium`
+    is Sonnet 5.5), and Claude Code's aliases (`sonnet`) count as the model they stand for.
+  - Overview: daily cost by model; the delegated-work timeline has one lane per model.
+  - Tasks and Workers: a model column (with the tool) and a model filter.
+  - Office: worker characters are named after the model they run, and Claude Code sessions after
+    the Claude model in use (the most used in the last day), instead of "Claude".
+  - A model keeps its colour on every page (`lib/modelnames.js` names them everywhere; colours
+    follow the last 30 days' use).
+
+
 ## 0.12.0
 
 ### Added

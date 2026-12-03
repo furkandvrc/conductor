@@ -3,7 +3,9 @@
 
 1. Labels: stock Pixel Agents shows a status line ("Using mcp__…", "Idle") over the session's folder
    name. Characters get one name instead: Conductor workers (folder ~/.claude/conductor/agents/<Worker>,
-   names from CONDUCTOR_OFFICE_WORKERS, set by conductor-panel) keep their name, everything else reads "Claude".
+   names from CONDUCTOR_OFFICE_WORKERS, set by conductor-panel, are model names such as "Sonnet 5.5")
+   keep their name; Claude Code sessions read as the Claude model in use (CONDUCTOR_OFFICE_MAIN,
+   e.g. "Opus 5.5").
    Status lines that ask for the user ("Needs approval", "Waiting for input") are still shown under
    the name; routine ones ("Using …", "Idle") are not.
 2. Hidden sessions: background sessions that are not your work, by default claude-mem's observer
@@ -46,6 +48,12 @@ BODY_LIMIT = re.compile(r"bodyLimit:\w+([,}])")
 BODY_BYTES = 16 * 1024 * 1024
 
 
+def main_name():
+    """What Claude Code sessions are called: the Claude model in use (CONDUCTOR_OFFICE_MAIN, set by
+    conductor-panel from the usage index), not the tool."""
+    return (os.environ.get("CONDUCTOR_OFFICE_MAIN", "") or "Claude").strip()[:24] or "Claude"
+
+
 def hidden():
     raw = os.environ.get("CONDUCTOR_OFFICE_HIDE", "sessions,observer-sessions").strip()
     if raw.lower() in ("", "none", "0"):
@@ -54,7 +62,7 @@ def hidden():
 
 
 def helper():
-    return (MARK + "var __cName=f=>" + json.dumps(workers()) + '.includes(f)?f:"Claude";'
+    return (MARK + "var __cName=f=>" + json.dumps(workers()) + ".includes(f)?f:" + json.dumps(main_name()) + ";"
             + "var __cHide=f=>" + json.dumps(hidden()) + ".includes(f);"
             + 'var __cAlert=s=>s==="Needs approval"||s==="Waiting for input";\n')
 
