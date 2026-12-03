@@ -249,3 +249,45 @@ dialog header b { font: 500 19px/1.2 var(--display); }
 #dlgBody pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.55 var(--mono); background: var(--surface-2); padding: 12px; border-radius: var(--r-sm); }
 #dlgBody h3 { font-size: 13px; font-weight: 500; margin: 16px 0 6px; color: var(--ink-2); }
 #dlgBody h3:first-child { margin-top: 0; }
+
+/* usage: source chips */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.chip { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 120px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; text-align: left; transition: border-color .15s, background .15s; }
+.chip:hover { border-color: var(--border-2); }
+.chip.on { border-color: var(--brass); background: color-mix(in srgb, var(--brass) 9%, var(--surface)); }
+.chip-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; color: var(--ink); }
+.chip-val { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.card-head h2 { margin: 0; }
+
+/* accounts */
+.acc { display: flex; flex-direction: column; gap: 14px; }
+.acc.on { border-color: color-mix(in srgb, var(--brass) 55%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--brass) 25%, transparent) inset; }
+.acc-top { display: flex; align-items: center; gap: 12px; }
+.acc-top .grow, .acc-foot .grow, .actions .grow { flex: 1; min-width: 0; }
+.acc .av { width: 38px; height: 38px; flex: none; border-radius: 10px; display: grid; place-items: center; font: 600 17px/1 var(--display); background: var(--surface-2); color: var(--ink); }
+.acc.on .av { background: var(--brass); color: var(--on-accent); }
+.acc-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 15px; }
+.acc-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 520px) { .acc-meters { grid-template-columns: 1fr; } }
+.acc-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.umeter .umeter-l { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink-2); margin-bottom: 4px; }
+.umeter .note { font-size: 11.5px; margin-top: 3px; min-height: 1em; }
+.meter.warn i { background: var(--warn); }
+.badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--border-2); color: var(--ink-2); white-space: nowrap; }
+.badge.on { border-color: var(--brass); color: var(--brass); }
+.badge.good { border-color: color-mix(in srgb, var(--good) 50%, transparent); color: var(--good); }
+.badge.bad { border-color: color-mix(in srgb, var(--bad) 50%, transparent); color: var(--bad); }
+.badge.plain { font-weight: 500; color: var(--ink-3); }
+.acc-mini { display: flex; flex-direction: column; gap: 14px; }
+.acc-mini-row { display: grid; grid-template-columns: minmax(90px, .7fr) 1fr 1fr; gap: 14px; align-items: start; }
+.acc-mini-name { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 2px; }
+@media (max-width: 520px) { .acc-mini-row { grid-template-columns: 1fr 1fr; } .acc-mini-name { grid-column: 1 / -1; flex-direction: row; } }
+.conn { display: flex; flex-wrap: wrap; gap: 6px; }
+.issues { margin: 12px 0 0; padding: 10px 12px 10px 28px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--warn) 9%, var(--surface)); color: var(--ink-2); font-size: 12.5px; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { display: grid; grid-template-columns: 150px 1fr auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+.timeline li:last-child { border-bottom: 0; }
+.how { margin: 0; padding-left: 20px; color: var(--ink-2); display: flex; flex-direction: column; gap: 8px; }
+.msg-err.small { font-size: 12.5px; }
+.umeter .meter { margin-top: 0; }

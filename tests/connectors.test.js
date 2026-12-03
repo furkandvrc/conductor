@@ -41,6 +41,7 @@ test('streamable HTTP bodies: JSON and SSE', () => {
 // ---------- the bridge with fake accounts, a fake API and a fake browser ----------
 function fakeFetch({ lists, tools, calls }) {
   return async (url, init) => {
+    if (lists.down) throw new Error('fetch failed');
     const auth = init.headers.Authorization.replace('Bearer ', '');
     if (url.includes('/v1/mcp_servers')) {
       const data = lists[auth];
@@ -91,8 +92,8 @@ function setupBridge(state, env = {}, cacheFile) {
       };
     },
   };
-  const bridge = createBridge({ env, manager, fetch: fakeFetch({ lists, tools, calls }), chromeClient: fakeChrome({ tokSecond: [{ deviceId: 'd2' }] }, started), cacheFile });
-  return { bridge, calls, started };
+  const bridge = createBridge({ env, manager, fetch: fakeFetch({ lists, tools, calls }), chromeClient: fakeChrome(state.browsers || { tokSecond: [{ deviceId: 'd2' }] }, started), cacheFile, sleep: async () => {} });
+  return { bridge, calls, started, lists };
 }
 
 test('bridge exposes the other account\'s connectors and browser, and calls them with its token', async () => {
@@ -111,14 +112,47 @@ test('bridge exposes the other account\'s connectors and browser, and calls them
   assert.strictEqual(bad.isError, true);
 });
 
-test('when the other account becomes active, the bridge hands its tools back to Claude Code', async () => {
+test('when the other account becomes active, its connectors go back to Claude Code but its browser stays', async () => {
   const state = { active: 'main' };
   const { bridge } = setupBridge(state);
   await bridge.discover();
   state.active = 'second';
   await bridge.discover();
-  // main has no browser and only Claude Docs, which second has too: nothing to bridge
-  assert.deepStrictEqual(bridge.list(), []);
+  // main has no browser and only Claude Docs, which second has too: no connectors to bridge.
+  // second's browser keeps its tool names, so tabs opened before the switch stay reachable.
+  assert.deepStrictEqual(bridge.list().map(t => t.name), ['second_chrome__navigate']);
+  assert.match(bridge.list()[0].description, /the account Claude Code uses now/);
+});
+
+test('a network hiccup keeps the tools found before instead of dropping them', async () => {
+  const state = { active: 'main' };
+  const { bridge, lists } = setupBridge(state);
+  await bridge.discover();
+  lists.down = true;
+  await bridge.discover();
+  assert.deepStrictEqual(bridge.list().map(t => t.name).sort(), ['second_chrome__navigate', 'second_figma__whoami']);
+  assert.ok(bridge.summary().errors.some(e => /fetch failed/.test(e)));
+});
+
+test('a browser that is still pairing is asked again before it counts as missing', async () => {
+  let n = 0;
+  const bridge = createBridge({
+    manager: { tokens: async () => ({ active: 'main', current: 'tokMain', accounts: [{ name: 'main', active: true, token: 'tokMain', scopes: [] }, { name: 'second', active: false, token: 'tokSecond', scopes: [] }] }) },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) }),
+    sleep: async () => {},
+    chromeClient: ({ getToken }) => ({
+      async request(method) {
+        const tok = await getToken();
+        if (method === 'tools/list') return { tools: [{ name: 'navigate', inputSchema: { type: 'object' } }] };
+        if (tok === 'tokSecond') n++;
+        return { content: [{ type: 'text', text: tok === 'tokSecond' && n >= 2 ? '[{"deviceId":"d"}]' : '[]' }] };
+      },
+      stop() {},
+    }),
+  });
+  await bridge.discover();
+  assert.deepStrictEqual(bridge.list().map(t => t.name), ['second_chrome__navigate']);
+  assert.strictEqual(n, 2);
 });
 
 test('a slow, older discovery never overwrites a newer one', async () => {
@@ -128,7 +162,7 @@ test('a slow, older discovery never overwrites a newer one', async () => {
   state.active = 'second';
   const second = bridge.discover();     // sees second active: nothing
   await Promise.all([second, first]);
-  assert.deepStrictEqual(bridge.list(), []);
+  assert.deepStrictEqual(bridge.list().map(t => t.name), ['second_chrome__navigate']);
 });
 
 test('the browser probe is shared through the cache file, not repeated by every session', async () => {
@@ -182,10 +216,31 @@ test('MCP over stdio: initialize, tools/list, tools/call, list_changed on an acc
     state.active = 'second'; fp = 'b';
     await waitFor(m => m.method === 'notifications/tools/list_changed');
     send({ jsonrpc: '2.0', id: 5, method: 'tools/list' });
-    assert.deepStrictEqual((await waitFor(m => m.id === 5)).result.tools, []);
+    assert.deepStrictEqual((await waitFor(m => m.id === 5)).result.tools.map(t => t.name), ['second_chrome__navigate']);
   } finally {
     input.end();
     await new Promise(r => setTimeout(r, 30));
     process.exit = origExit;
   }
+});
+
+// ---------- the browser follows the session, not the account ----------
+const { decide } = require('../lib/chromeguard');
+test('after an account switch, built-in browser calls are pointed at the browser the session used', () => {
+  const base = { accounts: ['main', 'second'], browsersOf: () => 1, toolName };
+  const input = { tool_name: 'mcp__claude-in-chrome__navigate', session_id: 's1' };
+  assert.deepStrictEqual(decide({ ...base, input, active: 'main', record: null }), { action: 'allow', remember: 'main' });
+  assert.deepStrictEqual(decide({ ...base, input, active: 'main', record: { account: 'main' } }), { action: 'allow', remember: 'main' });
+  const d = decide({ ...base, input, active: 'second', record: { account: 'main' } });
+  assert.strictEqual(d.action, 'deny');
+  assert.strictEqual(d.record.denied, 1);
+  // a model that keeps coming back is let through after a few tries, following the switch
+  assert.deepStrictEqual(decide({ ...base, input, active: 'second', record: { account: 'main', denied: 3 } }), { action: 'allow', remember: 'second' });
+  assert.match(d.reason, /mcp__plugin_conductor_accounts__main_chrome__navigate/);
+  assert.match(d.reason, /mcp__plugin_conductor_accounts__second_chrome__navigate/);
+  // the old browser is gone: follow the switch
+  assert.deepStrictEqual(decide({ ...base, browsersOf: () => 0, input, active: 'second', record: { account: 'main' } }), { action: 'allow', remember: 'second' });
+  // other tools and unknown accounts are left alone
+  assert.strictEqual(decide({ ...base, input: { tool_name: 'Read' }, active: 'second', record: { account: 'main' } }).action, 'allow');
+  assert.strictEqual(decide({ ...base, input, active: 'second', record: { account: 'gone' } }).action, 'allow');
 });

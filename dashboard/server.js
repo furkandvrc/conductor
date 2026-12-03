@@ -14,6 +14,7 @@ const os = require('os');
 const { execFile } = require('child_process');
 const { PRICING_DEFAULT, loadPricing } = require('./lib/pricing');
 const { UsageIndex } = require('./lib/usage');
+const { ModelUsage } = require('./lib/models');
 const cfg = require('./lib/config');
 const { listModels } = require('./lib/local');
 const S = require('../lib/settings');
@@ -96,6 +97,35 @@ function readActive() {
     } catch (e) { if (e.code !== 'EPERM') { try { fs.unlinkSync(file); } catch {} } }
   }
   return out.sort((a, b) => b.t - a.t);
+}
+
+const models = new ModelUsage({ usage, readRuns, codexHome: process.env.CODEX_HOME || path.join(HOME, '.codex'), logsDir: S.P.logs, home: HOME });
+
+// ───────────── account bridge (lib/connectors.js) ─────────────
+// What the account bridge exposes right now, for the Accounts page. Discovery talks to the
+// claude.ai connector API and may start a short-lived browser bridge, so it is cached here and
+// only redone on request (refresh=1 also re-checks the browsers instead of trusting the cache).
+let bridgeState = { at: 0, data: null, running: null };
+let lastUsageRefresh = 0;
+async function bridgeStatus(refresh) {
+  if (bridgeState.running) return bridgeState.running;
+  if (!refresh && bridgeState.data && Date.now() - bridgeState.at < 10 * 60e3) return bridgeState.data;
+  bridgeState.running = (async () => {
+    const env = { ...S.general(), ...process.env };
+    if (env.CONDUCTOR_ACCOUNT_CONNECTORS === '0') return { off: true, connectors: [], browsers: [], errors: [], chromeOff: env.CONDUCTOR_ACCOUNT_CHROME === '0' };
+    const C = require('../lib/connectors');
+    const cacheFile = path.join(STATE, 'accounts-bridge-cache.json');
+    if (refresh) { try { const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); c.chrome = {}; fs.writeFileSync(cacheFile, JSON.stringify(c), { mode: 0o600 }); } catch {} }
+    const bridge = C.createBridge({ env, manager: accounts(), cacheFile });
+    try {
+      await bridge.discover();
+      const sum = bridge.summary();
+      const tools = bridge.list();
+      return { off: false, chromeOff: env.CONDUCTOR_ACCOUNT_CHROME === '0', active: sum.active || '', connectors: sum.connectors || [], browsers: sum.browsers || [], errors: sum.errors || [], tools: tools.length, at: Date.now() };
+    } finally { bridge.close(); }
+  })();
+  try { const d = await bridgeState.running; bridgeState = { at: Date.now(), data: d, running: null }; return d; }
+  catch (e) { bridgeState.running = null; return { off: false, connectors: [], browsers: [], errors: [String(e && e.message || e)], at: Date.now() }; }
 }
 
 // ───────────── workers ─────────────
@@ -241,7 +271,11 @@ function readBody(req) {
 }
 
 const POST = {
-  '/api/settings': async b => { const errors = saveSettings(b); return [errors.length ? 400 : 200, { ok: !errors.length, errors, settings: getSettings() }]; },
+  '/api/settings': async b => {
+    const errors = saveSettings(b);
+    if (b && b.conductor && Object.keys(b.conductor).some(k => /^CONDUCTOR_ACCOUNT_(CONNECTORS|CHROME)$/.test(k))) bridgeState.at = 0; // the Accounts page shows the new state
+    return [errors.length ? 400 : 200, { ok: !errors.length, errors, settings: getSettings() }];
+  },
   '/api/workers/save': async b => {
     if (!S.findWorker(b.id)) return [400, { ok: false, errors: [{ field: 'id', code: 'unknown_field' }] }];
     const errors = S.saveWorker(S.findWorker(b.id).id, { enabled: b.enabled, model: b.model, goodAt: b.goodAt, pool: b.pool });
@@ -257,7 +291,7 @@ const POST = {
   '/api/accounts/use': async b => {
     const name = String(b.name || '');
     if (!ACC.NAME_RE.test(name)) return [400, { ok: false, error: 'bad name' }];
-    try { await accounts().use(name, 'dashboard'); return [200, { ok: true, ...(await accounts().status()) }]; }
+    try { await accounts().use(name, 'dashboard'); bridgeState.at = 0; return [200, { ok: true, ...(await accounts().status()) }]; }
     catch (e) { return [400, { ok: false, error: e.message }]; }
   },
   '/api/accounts/primary': async b => {
@@ -296,6 +330,12 @@ const server = http.createServer(async (req, res) => {
       const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') ?? 30) || 0));
       return json(res, 200, usage.report(days, url.searchParams.get('project') || '', loadPricing(PRICING_FILE)));
     }
+    if (p === '/api/models') {
+      if (Date.now() - usage.progress.lastScan > 30000) usage.scan();
+      const days = Math.max(0, Math.min(3650, Number(url.searchParams.get('days') ?? 30) || 0));
+      return json(res, 200, models.report(days, url.searchParams.get('project') || '', loadPricing(PRICING_FILE)));
+    }
+    if (p === '/api/bridge') return json(res, 200, await bridgeStatus(url.searchParams.get('refresh') === '1'));
     if (p === '/api/runs') {
       const runs = readRuns();
       return json(res, 200, { runs: runs.slice(0, Math.min(20000, Number(url.searchParams.get('limit') || 2000))), total: runs.length, active: readActive() });
@@ -306,7 +346,18 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/settings') return json(res, 200, getSettings());
     if (p === '/api/setup') return json(res, 200, await setupStatus());
     if (p === '/api/office') return json(res, 200, await officeStatus());
-    if (p === '/api/accounts') return json(res, 200, await accounts().status({ refresh: url.searchParams.get('refresh') === '1' }));
+    if (p === '/api/accounts') {
+      // Usage of an idle account is only read when something asks; keep what the page shows fresh
+      // (reading usage spends no tokens). At most once a minute, whatever the number of tabs.
+      let refresh = url.searchParams.get('refresh') === '1';
+      const m = accounts();
+      if (!refresh && Date.now() - lastUsageRefresh > 60e3) {
+        const st = await m.status();
+        refresh = st.accounts.some(a => !a.usage || !a.usage.checkedAt || Date.now() - a.usage.checkedAt > 10 * 60e3);
+      }
+      if (refresh) lastUsageRefresh = Date.now();
+      return json(res, 200, await m.status({ refresh }));
+    }
     if (p === '/api/log') {
       const name = url.searchParams.get('name') || '';
       if (!/^[\w.-]+\.log$/.test(name)) return json(res, 400, { error: 'bad name' });
@@ -325,6 +376,7 @@ server.listen(PORT, HOST, () => {
   console.log(`conductor dashboard ${VERSION}: http://${HOST}:${PORT}`);
   usage.scan();
   workerInfo().catch(() => {});
+  setTimeout(() => bridgeStatus(false).catch(() => {}), 3000); // so the Accounts page opens without waiting
 });
 setInterval(() => usage.scan(), 60000).unref();
 // Claude account rotation, checked here too so a limit that resets (early or on time) is noticed

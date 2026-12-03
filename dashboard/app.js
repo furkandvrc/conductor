@@ -236,7 +236,7 @@ function openRun(r) {
 }
 
 // ───────────────────────── pages ─────────────────────────
-const state = { claudeDays: 30, claudeProject: '', taskWorker: '', taskStatus: '', taskQuery: '', taskDays: 7, scoreDays: 7 };
+const state = { usDays: 30, usProject: '', usSource: '', usMetric: 'cost', taskWorker: '', taskStatus: '', taskQuery: '', taskDays: 7, scoreDays: 7 };
 const RANGES = () => [[1, t('range.24h')], [7, t('common.days', { n: 7 })], [30, t('common.days', { n: 30 })], [0, t('common.all')]];
 
 function setupCard(st) {
@@ -303,38 +303,130 @@ function nowCard(active) {
 
 async function pageOverview() {
   const seq = routeSeq;
-  const [u, runsR, set, setup] = await Promise.all([api('/api/usage?days=30'), api('/api/runs?limit=5000'), api('/api/settings'), api('/api/setup'), loadWorkers()]);
+  const [m, runsR, set, setup, acc] = await Promise.all([api('/api/models?days=30'), api('/api/runs?limit=5000'), api('/api/settings'), api('/api/setup'), api('/api/accounts').catch(() => null), loadWorkers()]);
   if (seq !== routeSeq) return;
-  setIdx(u.indexing);
+  setIdx(m.indexing);
   const runs = runsR.runs, active = runsR.active || [], since7 = Date.now() / 1000 - 7 * 86400;
   const finished = runs.filter(r => !r.legacy), recent = finished.filter(r => r.t >= since7).slice(0, 7);
-  const T = u.totals, cacheHit = T.cr / Math.max(1, T.in + T.cw + T.cr);
-  const sum = x => x.in + x.out + x.cw + x.cr;
-  const c = set.conductor;
+  const T = m.totals, c = set.conductor;
   const lead = active.length ? t('lead.running', { n: NF.format(active.length) }) : finished.length ? t('lead.idle', { ago: rel(finished[0].t) }) : t('lead.none');
   main.replaceChildren(h('div', {},
     setupCard(setup),
     h('p', { class: 'lead' }, lead),
     nowCard(active),
-    scoreCard(runs, active),
     h('div', { class: 'ledger' },
-      kpi(t('ov.today'), usd(u.today.cost), t('ov.tokensReplies', { tokens: tok(sum(u.today)), replies: NF.format(u.today.msgs) }), budgetMeter(u.today.cost, +c.CONDUCTOR_BUDGET_DAILY)),
-      kpi(t('ov.month'), usd(u.month.cost), t('ov.tokens', { tokens: tok(sum(u.month)) }), budgetMeter(u.month.cost, +c.CONDUCTOR_BUDGET_MONTHLY)),
-      kpi(t('ov.last30'), usd(T.cost), t('ov.subShare', { tokens: tok(sum(T)), pct: pct(u.subagents.cost / Math.max(1e-9, T.cost)) })),
-      kpi(t('ov.cacheHit'), pct(cacheHit), t('ov.cacheSub'))),
-    h('p', { class: 'note cost-note' }, t('cost.note')),
-    card(t('ov.dailyCost'), t('ov.byModelHover'), h('div', { class: 'chart', id: 'cCost' })),
+      kpi(t('ov.today'), usd(m.today.cost), t('ov.tokensTasks', { tokens: tok(m.today.tokens), tasks: NF.format(m.today.tasks) }), budgetMeter(m.today.cost, +c.CONDUCTOR_BUDGET_DAILY)),
+      kpi(t('ov.month'), usd(m.month.cost), t('ov.tokens', { tokens: tok(m.month.tokens) }), budgetMeter(m.month.cost, +c.CONDUCTOR_BUDGET_MONTHLY)),
+      kpi(t('ov.tokens30'), tok(T.tokens), t('ov.sourcesSub', { n: NF.format(m.sources.filter(x => x.tokens).length) })),
+      kpi(t('ov.delegated30'), NF.format(T.tasks), T.tasks ? t('ov.delegatedKpi', { pct: pct(T.ok / T.tasks), time: dur(T.secs) }) : t('ov.noTasksShort'))),
+    h('p', { class: 'note cost-note' }, t('cost.noteAll'), ' ', h('a', { href: '#/usage' }, t('ov.toUsage'))),
+    h('div', { class: 'grid g2 mt' },
+      card(t('ov.dailyCost'), t('ov.bySource'), h('div', { class: 'chart', id: 'cCost' })),
+      acc && acc.accounts && acc.accounts.length ? accountsMini(acc) : card(t('ov.bySourceTitle'), t('common.days', { n: 30 }), sourceBars(m.sources, 'cost'))),
+    h('div', { class: 'mt' }, scoreCard(runs, active)),
     h('div', { class: 'grid g2 mt' },
       card(t('ov.recent'), t('common.days', { n: 7 }), recent.length ? h('div', {}, recent.map(r => h('div', { class: 'bar recent', tabindex: '0', role: 'button', onclick: () => openRun(r), onkeydown: e => { if (e.key === 'Enter') openRun(r); } },
         wpill(r.worker), h('span', { class: 'clamp1' }, r.task || r.model || '–'), status(r), h('span', { class: 'note' }, rel(r.t))))) : h('div', { class: 'empty' }, finished.length ? [t('ov.noRecent'), ' ', h('a', { href: '#/tasks' }, t('ov.allTasks'))] : t('ov.noTasks'))),
-      h('div', { class: 'grid' },
-        card(t('ov.tokenMix'), t('common.days', { n: 30 }), stackLine(TOKEN_SERIES().map(x => ({ label: x.label, color: x.color, value: T[x.key] })))),
-        card(t('ov.projects'), t('ov.projectsSub'), hbars(u.byProject.slice(0, 6).map(p => ({ label: p.key, value: p.cost })), usd)))),
+      card(t('ov.projects'), t('ov.projectsSub'), hbars(m.projects.filter(p => p.cost > 0).slice(0, 7).map(p => ({ label: p.key, value: p.cost })), usd))),
   ));
-  stackedBars($('#cCost'), {
-    labels: u.days.map(d => d.date), series: u.byModel.map(m => ({ key: m.key, label: modelName(m.key), color: modelColor(m.key) })),
-    data: (i, k) => (u.days[i].models[k] || {}).cost || 0, fmt: usd, axisFmt: usdAxis, xfmt: dayLabel, xtitle: dayTitle, aria: t('ov.dailyCost'),
+  usageChart($('#cCost'), m, 'cost', '', 200);
+}
+
+// ───────────── usage of every model ─────────────
+const SRC = id => WK[id] || { label: id, color: 'var(--sx)' };
+const srcPill = id => h('span', { class: 'pill' }, h('i', { class: 'sw', style: `background:${SRC(id).color}` }), SRC(id).label);
+const prettyModel = (source, m) => (source === 'claude' && /^claude-/.test(m) ? modelName(m) : m);
+const METRIC = {
+  cost: { fmt: v => usd(v), axis: usdAxis },
+  tokens: { fmt: v => tok(v), axis: v => tok(v) },
+  tasks: { fmt: v => `${NF.format(v)} ${t('us.tasksWord')}`, axis: v => NF.format(v) },
+};
+// Cost of a row; a row that is partly unpriced (e.g. Claude plus Codex tokens) shows its priced part with a mark.
+const costCell = (v, r) => (!r.tokens ? '–' : r.priced ? usd(v) : v > 0 ? h('span', { title: t('us.partPriced') }, usd(v), h('sup', { class: 'note' }, ' +')) : h('span', { class: 'note', title: t('us.unpricedTip') }, t('us.noPrice')));
+const modelPalette = i => (i < 8 ? `var(--s${i + 1})` : 'var(--sx)');
+// Daily stacked columns, by source, or by model inside one source.
+function usageChart(el, u, metric, source, height = 230) {
+  const series = source
+    ? u.models.filter(x => x.source === source).map((x, i) => ({ key: x.key, label: prettyModel(x.source, x.model), color: x.source === 'claude' ? modelColor(x.model) : modelPalette(i) }))
+    : u.sources.map(x => ({ key: x.key, label: SRC(x.key).label, color: SRC(x.key).color }));
+  const days = u.days.map(d => d.date);
+  stackedBars(el, {
+    labels: days, height, series,
+    data: (i, k) => ((source ? u.days[i].models : u.days[i].sources)[k] || {})[metric] || 0,
+    fmt: METRIC[metric].fmt, axisFmt: METRIC[metric].axis,
+    xfmt: days.length > 120 ? d => d.slice(0, 7) : dayLabel, xtitle: dayTitle, aria: t('us.chart.' + metric),
   });
+}
+const sourceBars = (sources, metric) => hbars(sources.filter(x => x[metric] > 0).map(x => ({ label: SRC(x.key).label, value: x[metric], color: SRC(x.key).color })), METRIC[metric].fmt);
+
+async function pageUsage() {
+  const seq = routeSeq;
+  const q = `days=${state.usDays}${state.usProject ? '&project=' + encodeURIComponent(state.usProject) : ''}`;
+  const [u] = await Promise.all([api('/api/models?' + q), loadWorkers()]);
+  if (seq !== routeSeq) return;
+  setIdx(u.indexing);
+  const src = state.usSource && u.sources.some(x => x.key === state.usSource) ? state.usSource : '';
+  const T = src ? u.sources.find(x => x.key === src) : u.totals;
+  const models = src ? u.models.filter(x => x.source === src) : u.models;
+  const sessions = src ? u.sessions.filter(x => x.source === src) : u.sessions;
+  // A source without that measure (Codex has no price, Antigravity no token counts) falls back to one it has.
+  const metric = T[state.usMetric] > 0 ? state.usMetric : T.tokens > 0 ? 'tokens' : T.tasks > 0 ? 'tasks' : state.usMetric;
+  const cacheIn = T.in + T.cw + T.cr;
+
+  const chip = (key, label, x) => h('button', { class: 'chip' + (key === src ? ' on' : ''), 'aria-pressed': String(key === src), onclick: () => { state.usSource = key; route(); } },
+    h('span', { class: 'chip-name' }, key ? h('i', { class: 'sw', style: `background:${SRC(key).color}` }) : null, label),
+    h('span', { class: 'chip-val' }, x.cost ? usd(x.cost) : x.tokens ? tok(x.tokens) + ' ' + t('us.tok') : `${NF.format(x.tasks)} ${t('us.tasksWord')}`));
+  const projectSel = h('select', { 'aria-label': t('col.project'), onchange: e => { state.usProject = e.target.value; route(); } },
+    h('option', { value: '' }, t('common.allProjects')), u.allProjects.map(p => h('option', { value: p, selected: p === state.usProject ? true : null }, p)));
+  const chartBox = h('div', { class: 'chart' });
+  const metricSeg = seg([['cost', t('us.m.cost')], ['tokens', t('us.m.tokens')], ['tasks', t('us.m.tasks')]], metric, v => { state.usMetric = v; route(); });
+  const mixParts = TOKEN_SERIES().map(x => ({ label: x.label, color: x.color, value: T[x.key] }));
+
+  main.replaceChildren(h('div', {},
+    pageHead(t('us.title'), t('us.sub'),
+      seg([[1, t('range.24h')], [7, t('common.days', { n: 7 })], [30, t('common.days', { n: 30 })], [90, t('common.days', { n: 90 })], [0, t('common.all')]], state.usDays, v => { state.usDays = v; route(); }), projectSel),
+    h('div', { class: 'chips', role: 'group', 'aria-label': t('us.sources') }, chip('', t('us.allSources'), u.totals), u.sources.map(x => chip(x.key, SRC(x.key).label, x))),
+    h('div', { class: 'ledger' },
+      kpi(t('us.cost'), T.tokens && !T.priced && !T.cost ? t('us.noPrice') : usd(T.cost), T.priced || !T.tokens ? t('us.costSub') : t('us.partPricedShort')),
+      kpi(t('us.tokens'), tok(T.tokens), T.tokens ? (T.in + T.out + T.cr > 0 ? t('us.tokensSub', { out: tok(T.out), cache: pct(T.cr / Math.max(1, cacheIn)) }) : t('us.totalOnly')) : t('us.noTokens')),
+      kpi(t('us.requests'), NF.format(T.requests), t('us.requestsSub')),
+      kpi(t('us.tasks'), NF.format(T.tasks), T.tasks ? t('us.tasksSub', { pct: pct(T.ok / T.tasks), time: dur(T.secs) }) : t('us.noTasks'))),
+    u.unpriced.length ? h('div', { class: 'card warnbox' }, t('us.unpriced', { list: u.unpriced.join(', ') }), ' ', h('a', { href: '#/settings' }, t('us.setPrice'))) : null,
+    h('section', { class: 'card mt' }, h('div', { class: 'card-head' }, h('h2', {}, t('us.chart.' + metric), h('small', {}, src ? t('us.byModel') : t('us.bySource'))), metricSeg), chartBox),
+    h('div', { class: 'grid g2 mt' },
+      card(src ? t('us.shareModels') : t('us.shareSources'), t('us.m.' + metric), src
+        ? hbars(models.filter(x => x[metric] > 0).map((x, i) => ({ label: prettyModel(x.source, x.model), value: x[metric], color: x.source === 'claude' ? modelColor(x.model) : modelPalette(i) })), METRIC[metric].fmt)
+        : sourceBars(u.sources, metric)),
+      card(t('ov.tokenMix'), src ? SRC(src).label : t('us.allSources'), T.tokens && cacheIn + T.out ? stackLine(mixParts) : h('div', { class: 'empty' }, t('us.noSplit')))),
+    h('div', { class: 'grid mt' }, card(t('us.models'), t('us.modelsSub'), table([
+      { key: 'source', label: t('us.source'), fmt: v => srcPill(v) },
+      { key: 'model', label: t('col.model'), fmt: (v, r) => h('span', { class: 'mono' }, prettyModel(r.source, v)) },
+      { key: 'requests', label: t('us.requests'), num: true, fmt: v => (v ? NF.format(v) : '–') },
+      { key: 'tasks', label: t('us.tasks'), num: true, fmt: (v, r) => (v ? [NF.format(v), h('span', { class: 'note' }, ` · ${pct(r.ok / v)}`)] : '–') },
+      { key: 'in', label: t('col.in'), num: true, fmt: v => (v ? tok(v) : '–') },
+      { key: 'out', label: t('col.out'), num: true, fmt: v => (v ? tok(v) : '–') },
+      { key: 'cr', label: t('col.cr'), num: true, fmt: v => (v ? tok(v) : '–') },
+      { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => (v ? tok(v) : '–') },
+      { key: 'cost', label: t('col.cost'), num: true, fmt: costCell },
+      { key: 'secs', label: t('us.time'), num: true, fmt: v => (v ? dur(v) : '–') },
+    ], models, { sort: metric === 'tasks' ? 'tasks' : metric, empty: t('us.empty') }))),
+    u.tokenless.length && !src ? h('p', { class: 'note' }, t('us.tokenless', { list: u.tokenless.map(x => SRC(x).label).join(', ') })) : null,
+    h('div', { class: 'grid g2 mt' },
+      card(t('cl.projects'), null, table([
+        { key: 'key', label: t('col.project') },
+        { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => (v ? tok(v) : '–') },
+        { key: 'tasks', label: t('us.tasks'), num: true, fmt: v => (v ? NF.format(v) : '–') },
+        { key: 'cost', label: t('col.cost'), num: true, fmt: costCell },
+      ], src ? [] : u.projects, { sort: metric === 'tasks' ? 'tasks' : metric, limit: 30, empty: src ? t('us.projectsAll') : t('us.empty') })),
+      card(t('cl.sessions'), t('us.sessionsSub', { n: NF.format(u.sessionCount) }), table([
+        { key: 'last', label: t('col.last'), fmt: v => dt(v), sortv: r => r.last },
+        { key: 'source', label: t('us.source'), fmt: v => srcPill(v) },
+        { key: 'project', label: t('col.project') },
+        { key: 'tokens', label: t('col.tokens'), num: true, fmt: v => tok(v) },
+        { key: 'cost', label: t('col.cost'), num: true, fmt: (v, r) => (r.source === 'claude' || v ? usd(v) : '–') },
+      ], sessions, { sort: 'cost', limit: 50, empty: t('us.empty') }))),
+  ));
+  usageChart(chartBox, u, metric, src);
 }
 
 function runsChart(el, runs, n) {
@@ -344,48 +436,6 @@ function runsChart(el, runs, n) {
     labels: days, height: 180, series: WK_ORDER.map(id => ({ key: id, label: WK[id].label, color: WK[id].color })),
     data: (i, k) => (byDay[days[i]] || {})[k] || 0, fmt: v => `${NF.format(v)} ${t('col.runs').toLowerCase()}`, axisFmt: v => NF.format(v), xfmt: dayLabel, xtitle: dayTitle, aria: t('wk.daily'),
   });
-}
-
-async function pageClaude() {
-  const q = `days=${state.claudeDays}${state.claudeProject ? '&project=' + encodeURIComponent(state.claudeProject) : ''}`;
-  const seq = routeSeq;
-  const u = await api('/api/usage?' + q);
-  if (seq !== routeSeq) return;
-  setIdx(u.indexing);
-  const T = u.totals, days = u.days.map(d => d.date);
-  const projectSel = h('select', { 'aria-label': t('col.project'), onchange: e => { state.claudeProject = e.target.value; route(); } },
-    h('option', { value: '' }, t('common.allProjects')), u.projects.map(p => h('option', { value: p, selected: p === state.claudeProject ? true : null }, p)));
-  const tokenCols = [
-    { key: 'in', label: t('col.in'), num: true, fmt: tok }, { key: 'out', label: t('col.out'), num: true, fmt: tok },
-    { key: 'cw', label: t('col.cw'), num: true, fmt: tok }, { key: 'cr', label: t('col.cr'), num: true, fmt: tok },
-    { key: 'msgs', label: t('col.replies'), num: true, fmt: v => NF.format(v) }, { key: 'cost', label: t('col.cost'), num: true, fmt: usd },
-  ];
-  main.replaceChildren(h('div', {},
-    pageHead(t('cl.title'), t('cl.sub', { note: t('cost.note') }),
-      seg([[7, t('common.days', { n: 7 })], [30, t('common.days', { n: 30 })], [90, t('common.days', { n: 90 })], [365, t('common.year')], [0, t('common.all')]], state.claudeDays, v => { state.claudeDays = v; route(); }), projectSel),
-    u.unpriced.length ? h('div', { class: 'card warnbox' }, t('cl.unpriced', { list: u.unpriced.join(', ') })) : null,
-    h('div', { class: 'ledger' },
-      kpi(t('cl.cost'), usd(T.cost), t('cl.replies', { n: NF.format(T.msgs) })),
-      kpi(t('cl.totalTokens'), tok(T.in + T.out + T.cw + T.cr), t('cl.outSub', { v: tok(T.out) })),
-      kpi(t('ov.cacheHit'), pct(T.cr / Math.max(1, T.in + T.cw + T.cr)), t('cl.readSub', { v: tok(T.cr) })),
-      kpi(t('cl.sessions'), NF.format(u.sessionCount), t('cl.subCost', { v: usd(u.subagents.cost) }))),
-    h('div', { class: 'grid g2 mt' },
-      card(t('cl.dailyCost'), t('cl.byModel'), h('div', { class: 'chart', id: 'cCost' })),
-      card(t('cl.dailyTokens'), t('cl.byType'), h('div', { class: 'chart', id: 'cTok' }))),
-    h('div', { class: 'grid mt' }, card(t('cl.models'), null, table([{ key: 'key', label: t('col.model'), fmt: k => h('span', { class: 'pill' }, h('i', { class: 'sw', style: `background:${modelColor(k)}` }), modelName(k)) }, ...tokenCols], u.byModel, { sort: 'cost' }))),
-    h('div', { class: 'grid mt' }, card(t('cl.projects'), null, table([{ key: 'key', label: t('col.project') }, ...tokenCols], u.byProject, { sort: 'cost' }))),
-    h('div', { class: 'grid mt' }, card(t('cl.sessions'), t('cl.sessionsTop'), table([
-      { key: 'last', label: t('col.last'), fmt: v => dt(v), sortv: r => r.last },
-      { key: 'project', label: t('col.project') },
-      { key: 'models', label: t('col.models'), nosort: true, fmt: v => v.map(modelName).join(', ') },
-      { key: 'msgs', label: t('col.replies'), num: true, fmt: v => NF.format(v) },
-      { key: 'tokens', label: t('col.tokens'), num: true, sortv: r => r.in + r.out + r.cw + r.cr, fmt: (_, r) => tok(r.in + r.out + r.cw + r.cr) },
-      { key: 'cost', label: t('col.cost'), num: true, fmt: usd },
-    ], u.sessions, { sort: 'cost', limit: 200 }))),
-  ));
-  const xfmt = days.length > 120 ? d => d.slice(0, 7) : dayLabel;
-  stackedBars($('#cCost'), { labels: days, series: u.byModel.map(m => ({ key: m.key, label: modelName(m.key), color: modelColor(m.key) })), data: (i, k) => (u.days[i].models[k] || {}).cost || 0, fmt: usd, axisFmt: usdAxis, xfmt, xtitle: dayTitle, aria: t('cl.dailyCost') });
-  stackedBars($('#cTok'), { labels: days, series: TOKEN_SERIES(), data: (i, k) => Object.values(u.days[i].models).reduce((a, m) => a + (m[k] || 0), 0), fmt: tok, axisFmt: tok, xfmt, xtitle: dayTitle, aria: t('cl.dailyTokens') });
 }
 
 async function pageWorkers() {
@@ -572,75 +622,134 @@ async function pageOffice() {
   if (st.installed && !st.running) act('start'); // opening the page is the "click to run"
 }
 
-// Claude accounts: rotate between subscriptions when one hits its limit (lib/accounts.js).
-function accountsCard(c, save, msg, say) {
-  const aMsg = msg();
-  const body = h('div', {}, h('div', { class: 'note' }, t('common.loading')));
-  const when = ms => {
-    if (!ms) return '–';
-    const d = new Date(ms), today = new Date().toDateString() === d.toDateString();
-    return d.toLocaleString(LOCALE, today ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  };
-  const win = (w, thr) => {
-    if (!w || typeof w.pct !== 'number') return h('span', { class: 'note' }, '–');
-    const pct = Math.max(0, Math.min(100, w.pct));
-    return h('div', {}, h('span', {}, `${Math.round(w.pct)}%`), ' ', h('span', { class: 'note' }, t('ac.resets', { t: when(w.resetsAt) })),
-      h('div', { class: 'meter' + (w.pct >= thr ? ' over' : '') }, h('i', { style: `width:${pct}%` })));
-  };
-  const paint = st => {
+// ───────────── Claude accounts (lib/accounts.js) and the account bridge (lib/connectors.js) ─────────────
+const whenMs = ms => {
+  if (!ms) return '–';
+  const d = new Date(ms), today = new Date().toDateString() === d.toDateString();
+  return d.toLocaleString(LOCALE, today ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
+const planLabel = p => ({ claude_pro: 'Pro', claude_max: 'Max', claude_max_5x: 'Max 5×', claude_max_20x: 'Max 20×', claude_team: 'Team', claude_enterprise: 'Enterprise' }[p] || (p ? String(p).replace(/^claude_/, '') : ''));
+function usageMeter(label, w, thr) {
+  const has = w && typeof w.pct === 'number';
+  const v = has ? Math.max(0, Math.min(100, w.pct)) : 0;
+  const cls = !has ? '' : v >= thr ? ' over' : v >= 75 ? ' warn' : '';
+  return h('div', { class: 'umeter' },
+    h('div', { class: 'umeter-l' }, h('span', {}, label), h('b', { class: 'num' }, has ? `${Math.round(w.pct)}%` : '–')),
+    h('div', { class: 'meter' + cls, role: 'meter', 'aria-label': label, 'aria-valuenow': Math.round(v), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `width:${v}%` })),
+    h('div', { class: 'note' }, has && w.resetsAt ? t('ac.resets', { t: whenMs(w.resetsAt) }) : ''));
+}
+// Small card on Overview: each account's 5-hour and weekly use.
+function accountsMini(st) {
+  return h('section', { class: 'card' }, h('h2', {}, t('ac.title'), h('small', {}, h('a', { href: '#/accounts' }, t('acp.manage')))),
+    h('div', { class: 'acc-mini' }, st.accounts.map(a => h('div', { class: 'acc-mini-row' + (a.active ? ' on' : '') },
+      h('div', { class: 'acc-mini-name' }, h('b', {}, a.name), a.active ? h('span', { class: 'badge on' }, t('acp.inUse')) : null, a.blockedUntil ? h('span', { class: 'badge bad' }, t('acp.limited')) : null),
+      usageMeter(t('ac.h5'), a.usage && a.usage.five_hour, st.threshold),
+      usageMeter(t('ac.week'), a.usage && a.usage.seven_day, st.threshold)))));
+}
+
+async function pageAccounts() {
+  const seq = routeSeq;
+  const [st0, set] = await Promise.all([api('/api/accounts'), api('/api/settings')]);
+  if (seq !== routeSeq) return;
+  let st = st0;
+  const c = set.conductor;
+  const aMsg = h('span', { role: 'status' });
+  const say = (ok, text) => { aMsg.className = ok ? 'msg-ok' : 'msg-err'; aMsg.textContent = text; };
+  const save = async body => { const r = await post('/api/settings', body); say(r.ok, r.ok ? t('common.saved') : fmtErrors(r.errors)); return r; };
+  const cards = h('div', { class: 'grid g2' });
+  const logBox = h('div', {});
+  const bridgeBox = h('div', {}, h('div', { class: 'note' }, t('acp.bridgeLoading')));
+
+  const paint = () => {
     if (!st.accounts.length) {
-      body.replaceChildren(h('div', { class: 'note' }, t('ac.empty')),
-        h('pre', { class: 'mono out' }, 'claude-account add main\nclaude-account login second'));
+      cards.replaceChildren(h('section', { class: 'card' }, h('h2', {}, t('ac.title')), h('div', { class: 'note' }, t('ac.empty')), h('pre', { class: 'mono out' }, 'claude-account add main\nclaude-account login second')));
+      logBox.replaceChildren();
       return;
     }
-    const makeMain = a => st.accounts.length < 2 || a.primary ? null : h('button', { class: 'btn', onclick: async e => {
-      e.target.disabled = true;
-      const r = await post('/api/accounts/primary', { name: a.name });
-      say(aMsg, r.ok, r.ok ? t('ac.mainSet', { n: a.name }) : (r.error || t('common.error')));
-      if (r.ok) paint(r);
-      else e.target.disabled = false;
-    } }, t('ac.makeMain'));
-    const rows = st.accounts.map(a => h('tr', {},
-      h('td', {}, a.active ? h('b', {}, '● ' + a.name) : a.name, a.primary && st.accounts.length > 1 ? [' ', h('span', { class: 'pill tiny' }, t('ac.main'))] : null, h('div', { class: 'note' }, a.email || '')),
-      h('td', {}, win(a.usage && a.usage.five_hour, st.threshold)),
-      h('td', {}, win(a.usage && a.usage.seven_day, st.threshold)),
-      h('td', {}, a.blockedUntil ? h('span', { class: 'msg-err' }, t('ac.limited', { t: when(a.blockedUntil) })) : h('span', { class: 'ok' }, t('ac.free')),
-        a.lastError ? h('div', { class: 'note' }, a.lastError) : null),
-      h('td', {}, a.active ? h('span', { class: 'note' }, t('ac.active')) : h('button', { class: 'btn', onclick: async e => {
+    cards.replaceChildren(...st.accounts.map(a => {
+      const act = async (url, okText, e) => {
         e.target.disabled = true;
-        const r = await post('/api/accounts/use', { name: a.name });
-        say(aMsg, r.ok, r.ok ? t('ac.switched', { n: a.name }) : (r.error || t('common.error')));
-        if (r.ok) paint(r);
-        else e.target.disabled = false;
-      } }, t('ac.use')), ' ', makeMain(a))));
-    const log = st.log.slice(-5).reverse().map(l => h('div', { class: 'note' }, `${when(l.t)} · ${l.from || '?'} → ${l.to} · ${l.reason}`));
-    body.replaceChildren(
-      h('div', { class: 'tw' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('ac.account')), h('th', {}, t('ac.h5')), h('th', {}, t('ac.week')), h('th', {}, t('ac.state')), h('th', {}))), h('tbody', {}, rows))),
-      log.length ? h('div', { class: 'mt' }, h('div', { class: 'note' }, h('b', {}, t('ac.log'))), log) : null);
+        const r = await post(url, { name: a.name });
+        say(r.ok, r.ok ? okText : (r.error || t('common.error')));
+        if (r.ok) { st = r; paint(); loadBridge(false); } else e.target.disabled = false;
+      };
+      return h('section', { class: 'card acc' + (a.active ? ' on' : '') },
+        h('div', { class: 'acc-top' },
+          h('div', { class: 'av', 'aria-hidden': 'true' }, a.name.slice(0, 1).toUpperCase()),
+          h('div', { class: 'grow' },
+            h('div', { class: 'acc-name' }, h('b', {}, a.name),
+              a.active ? h('span', { class: 'badge on' }, t('acp.inUse')) : null,
+              a.primary && st.accounts.length > 1 ? h('span', { class: 'badge' }, t('ac.main')) : null,
+              planLabel(a.plan) ? h('span', { class: 'badge plain' }, planLabel(a.plan)) : null),
+            h('div', { class: 'note clamp1' }, a.email || '')),
+          a.blockedUntil ? h('span', { class: 'badge bad' }, t('ac.limited', { t: whenMs(a.blockedUntil) })) : h('span', { class: 'badge good' }, t('ac.free'))),
+        h('div', { class: 'acc-meters' }, usageMeter(t('ac.h5'), a.usage && a.usage.five_hour, st.threshold), usageMeter(t('ac.week'), a.usage && a.usage.seven_day, st.threshold)),
+        a.lastError ? h('div', { class: 'msg-err small' }, a.lastError) : null,
+        h('div', { class: 'acc-foot' },
+          h('span', { class: 'note' }, a.usage && a.usage.checkedAt ? t('acp.checked', { ago: rel(a.usage.checkedAt / 1000) }) : t('acp.notChecked')),
+          h('span', { class: 'grow' }),
+          !a.primary && st.accounts.length > 1 ? h('button', { class: 'btn', onclick: e => act('/api/accounts/primary', t('ac.mainSet', { n: a.name }), e) }, t('ac.makeMain')) : null,
+          a.active ? null : h('button', { class: 'btn primary', onclick: e => act('/api/accounts/use', t('ac.switched', { n: a.name }), e) }, t('ac.use'))));
+    }));
+    const log = (st.log || []).slice(-8).reverse();
+    logBox.replaceChildren(log.length
+      ? h('ol', { class: 'timeline' }, log.map(l => h('li', {}, h('span', { class: 'num note' }, whenMs(l.t)), h('span', {}, h('b', {}, l.from || '?'), ' → ', h('b', {}, l.to)), h('span', { class: 'pill box tiny' }, t('acp.reason.' + l.reason) === 'acp.reason.' + l.reason ? l.reason : t('acp.reason.' + l.reason)))))
+      : h('div', { class: 'empty' }, t('acp.noSwitches')));
   };
-  const load = async refresh => {
-    try { paint(await api('/api/accounts' + (refresh ? '?refresh=1' : ''))); }
-    catch (e) { body.replaceChildren(h('div', { class: 'msg-err' }, String(e.message || e))); }
+
+  const loadBridge = async refresh => {
+    bridgeBox.replaceChildren(h('div', { class: 'note' }, refresh ? t('acp.bridgeChecking') : t('acp.bridgeLoading')));
+    let b;
+    try { b = await api('/api/bridge' + (refresh ? '?refresh=1' : '')); } catch (e) { bridgeBox.replaceChildren(h('div', { class: 'msg-err' }, String(e.message || e))); return; }
+    if (b.off) { bridgeBox.replaceChildren(h('div', { class: 'empty' }, t('acp.bridgeOff'))); return; }
+    if (st.accounts.length < 2) { bridgeBox.replaceChildren(h('div', { class: 'empty' }, t('acp.bridgeNeedTwo'))); return; }
+    const rows = st.accounts.map(a => {
+      const conns = b.connectors.filter(x => x.account === a.name);
+      const br = (b.browsers || []).find(x => x.account === a.name);
+      return h('tr', {},
+        h('td', {}, h('b', {}, a.name), a.name === b.active ? h('div', { class: 'note' }, t('acp.inUse')) : null),
+        h('td', {}, a.name === b.active ? h('span', { class: 'note' }, t('acp.ownConnectors')) : conns.length
+          ? h('div', { class: 'conn' }, conns.map(x => h('span', { class: 'pill box' }, x.name, h('span', { class: 'note' }, ` ${x.tools}`))))
+          : h('span', { class: 'note' }, t('acp.noConnectors'))),
+        h('td', {}, b.chromeOff ? h('span', { class: 'note' }, t('acp.chromeOff')) : br
+          ? h('span', {}, h('span', { class: 'dot on' }), ' ', t('acp.browserOn', { n: br.browsers }), h('div', { class: 'note' }, h('code', { class: 'mono' }, `${a.name}_chrome__*`)))
+          : h('span', {}, h('span', { class: 'dot' }), ' ', h('span', { class: 'note' }, t('acp.browserOff')))));
+    });
+    bridgeBox.replaceChildren(...real([
+      h('div', { class: 'tw' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('ac.account')), h('th', {}, t('acp.connectors')), h('th', {}, t('acp.browser')))), h('tbody', {}, rows))),
+      b.errors && b.errors.length ? h('ul', { class: 'issues' }, b.errors.map(e => h('li', {}, e))) : null,
+      h('div', { class: 'actions' }, h('span', { class: 'note' }, t('acp.toolsLine', { n: NF.format(b.tools || 0), ago: b.at ? rel(b.at / 1000) : '–' })), h('span', { class: 'grow' }),
+        h('button', { class: 'btn', onclick: e => { e.target.disabled = true; loadBridge(true); } }, t('acp.checkNow')))]));
   };
-  const refreshBtn = h('button', { class: 'btn', onclick: async e => { e.target.disabled = true; aMsg.textContent = t('ac.refreshing'); aMsg.className = 'note'; await load(true); aMsg.textContent = ''; e.target.disabled = false; } }, t('ac.refresh'));
-  const form = h('div', { class: 'form' },
-    h('label', { for: 'acOn' }, t('ac.auto')),
-    h('div', {}, h('label', { class: 'switch' }, h('input', { id: 'acOn', type: 'checkbox', checked: (c.CONDUCTOR_ACCOUNTS || '1') === '1', onchange: e => save({ conductor: { CONDUCTOR_ACCOUNTS: e.target.checked ? '1' : '0' } }, aMsg) }), h('span', {}))),
-    h('div', { class: 'hint' }, t('ac.autoHint')),
-    h('label', { for: 'acRet' }, t('ac.return')),
-    h('div', {}, h('label', { class: 'switch' }, h('input', { id: 'acRet', type: 'checkbox', checked: (c.CONDUCTOR_ACCOUNT_RETURN || '1') === '1', onchange: e => save({ conductor: { CONDUCTOR_ACCOUNT_RETURN: e.target.checked ? '1' : '0' } }, aMsg) }), h('span', {}))),
-    h('div', { class: 'hint' }, t('ac.returnHint')),
-    h('label', { for: 'acBridge' }, t('ac.bridge')),
-    h('div', {}, h('label', { class: 'switch' }, h('input', { id: 'acBridge', type: 'checkbox', checked: (c.CONDUCTOR_ACCOUNT_CONNECTORS || '1') === '1', onchange: e => save({ conductor: { CONDUCTOR_ACCOUNT_CONNECTORS: e.target.checked ? '1' : '0' } }, aMsg) }), h('span', {}))),
-    h('div', { class: 'hint' }, t('ac.bridgeHint')),
-    h('label', { for: 'acChrome' }, t('ac.chrome')),
-    h('div', {}, h('label', { class: 'switch' }, h('input', { id: 'acChrome', type: 'checkbox', checked: (c.CONDUCTOR_ACCOUNT_CHROME || '1') === '1', onchange: e => save({ conductor: { CONDUCTOR_ACCOUNT_CHROME: e.target.checked ? '1' : '0' } }, aMsg) }), h('span', {}))),
-    h('div', { class: 'hint' }, t('ac.chromeHint')),
-    h('label', { for: 'acThr' }, t('ac.threshold')),
-    h('input', { id: 'acThr', type: 'number', min: 50, max: 100, value: c.CONDUCTOR_ACCOUNT_THRESHOLD, placeholder: '98', onchange: e => save({ conductor: { CONDUCTOR_ACCOUNT_THRESHOLD: e.target.value.trim() } }, aMsg) }),
-    h('div', { class: 'hint' }, t('ac.thresholdHint')));
-  load(false);
-  return card2(t('ac.title'), t('ac.sub'), body, form, h('div', { class: 'actions' }, refreshBtn, aMsg));
+
+  const tg = (id, key, label, hint, def = '1') => [h('label', { for: id }, label),
+    h('div', {}, h('label', { class: 'switch' }, h('input', { id, type: 'checkbox', checked: (c[key] || def) === '1', onchange: async e => { await save({ conductor: { [key]: e.target.checked ? '1' : '0' } }); if (/CONNECTORS|CHROME/.test(key)) loadBridge(false); } }), h('span', {}))),
+    h('div', { class: 'hint' }, hint)];
+  const refreshBtn = h('button', { class: 'btn', onclick: async e => {
+    e.target.disabled = true; aMsg.className = 'note'; aMsg.textContent = t('ac.refreshing');
+    try { st = await api('/api/accounts?refresh=1'); paint(); aMsg.textContent = ''; } catch (err) { say(false, String(err.message || err)); }
+    e.target.disabled = false;
+  } }, t('ac.refresh'));
+
+  main.replaceChildren(h('div', {},
+    pageHead(t('acp.title'), t('acp.sub'), aMsg, refreshBtn),
+    cards,
+    h('section', { class: 'card mt' }, h('h2', {}, t('acp.bridge'), h('small', {}, t('acp.bridgeSub'))), bridgeBox),
+    h('div', { class: 'grid g2 mt' },
+      card(t('acp.howTitle'), null, h('ol', { class: 'how' },
+        h('li', {}, t('acp.how1')), h('li', {}, t('acp.how2')), h('li', {}, t('acp.how3')))),
+      card(t('ac.log'), null, logBox)),
+    h('section', { class: 'card mt' }, h('h2', {}, t('acp.settings')), h('div', { class: 'form' },
+      tg('acOn', 'CONDUCTOR_ACCOUNTS', t('ac.auto'), t('ac.autoHint')),
+      tg('acRet', 'CONDUCTOR_ACCOUNT_RETURN', t('ac.return'), t('ac.returnHint')),
+      tg('acBridge', 'CONDUCTOR_ACCOUNT_CONNECTORS', t('ac.bridge'), t('ac.bridgeHint')),
+      tg('acChrome', 'CONDUCTOR_ACCOUNT_CHROME', t('ac.chrome'), t('ac.chromeHint')),
+      h('label', { for: 'acThr' }, t('ac.threshold')),
+      h('input', { id: 'acThr', type: 'number', min: 50, max: 100, value: c.CONDUCTOR_ACCOUNT_THRESHOLD, placeholder: '98', onchange: e => save({ conductor: { CONDUCTOR_ACCOUNT_THRESHOLD: e.target.value.trim() } }) }),
+      h('div', { class: 'hint' }, t('ac.thresholdHint')))),
+  ));
+  paint();
+  loadBridge(false);
 }
 
 async function pageSettings() {
@@ -733,7 +842,6 @@ async function pageSettings() {
   main.replaceChildren(h('div', {},
     pageHead(t('st.title'), t('st.sub')),
     h('div', { class: 'grid' }, orchCard),
-    h('div', { class: 'grid mt' }, accountsCard(c, save, msg, say)),
     h('div', { class: 'grid g2 mt' },
       card2(t('st.general'), t('st.workersLink'), gForm, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => gForm.requestSubmit() }, t('common.save')), gMsg)),
       card2(t('st.budget'), t('st.budgetSub'), bForm, h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => bForm.requestSubmit() }, t('common.save')), bMsg))),
@@ -747,10 +855,11 @@ async function pageSettings() {
 }
 
 // ───────────────────────── router & chrome ─────────────────────────
-const PAGES = { overview: pageOverview, claude: pageClaude, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
+const PAGES = { overview: pageOverview, usage: pageUsage, accounts: pageAccounts, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
 let routeSeq = 0;
 async function route() {
-  const page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'overview';
+  let page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'overview';
+  if (page === 'claude') page = 'usage'; // old links
   const fn = PAGES[page] || pageOverview;
   document.querySelectorAll('.nav a[data-page]').forEach(a => { const on = a.dataset.page === page; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const seq = ++routeSeq;
@@ -764,7 +873,7 @@ async function route() {
 function setIdx(ix) {
   if (!ix) return;
   $('#idxStatus').textContent = ix.running ? t('idx.running', ix) : t('idx.done', { total: ix.total, ago: ix.lastScan ? rel(ix.lastScan / 1000) : '' });
-  if (ix.running && ['overview', 'claude'].includes(main.dataset.page)) setTimeout(() => { if (['overview', 'claude'].includes(main.dataset.page)) route(); }, 4000);
+  if (ix.running && ['overview', 'usage'].includes(main.dataset.page)) setTimeout(() => { if (['overview', 'usage'].includes(main.dataset.page)) route(); }, 4000);
 }
 
 // static chrome text

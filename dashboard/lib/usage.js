@@ -66,7 +66,7 @@ class UsageIndex {
     this.projectsDir = projectsDir;
     this.indexFile = indexFile;
     this.home = home;
-    this.progress = { running: false, done: 0, total: 0, lastScan: 0, error: null };
+    this.progress = { running: false, done: 0, total: 0, lastScan: 0, error: null, skipped: 0 };
     this.data = { version: INDEX_VERSION, files: {}, daily: {}, sessions: {} };
     try {
       const j = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
@@ -149,8 +149,14 @@ class UsageIndex {
     try {
       const files = await walk(this.projectsDir, []);
       p.total = files.length; p.done = 0;
-      let changed = false;
-      for (const file of files) { if (await this.scanFile(file)) changed = true; p.done++; }
+      let changed = false, skipped = 0;
+      // One unreadable transcript (another user's file, a permission change) must not stop the
+      // whole index: skip it and say how many were skipped.
+      for (const file of files) {
+        try { if (await this.scanFile(file)) changed = true; } catch { skipped++; }
+        p.done++;
+      }
+      p.skipped = skipped;
       const live = new Set(files);
       for (const k of Object.keys(this.data.files)) if (!live.has(k)) delete this.data.files[k];
       if (changed && this.indexFile) {

@@ -64,9 +64,10 @@ machine. The interface is in English and Turkish.
 
 | Page | What you get |
 |---|---|
-| **Overview** | what is running now, a timeline of every worker's tasks, today, this month and the last 30 days of Claude cost, cache hit rate, daily cost by model, projects, setup checklist |
-| **Claude usage** | 7 days to all time, per-project filter, daily cost and token charts, model, project and session tables |
+| **Overview** | what is running now, today and this month across all models (with budgets), tokens and delegated tasks of the last 30 days, daily cost, each Claude account's 5-hour and weekly use, a timeline of every worker's tasks, recent tasks, projects, setup checklist |
+| **Usage** | every model in one place: Claude Code (from its transcripts), Codex (its session files and the token totals of delegated Codex runs) and every delegated task by worker and model. Filter by source and project, 24 hours to all time; cost, token and task charts; model, project and session tables |
 | **Workers** | turn each worker on or off; set its model (loaded from the CLI or the endpoint) and role; add, edit, test and delete endpoints; per-worker stats |
+| **Accounts** | each Claude account's 5-hour and weekly use with reset times (refreshed by itself, no tokens spent), switch and "make main" buttons, the switch history, which connectors and browsers the account bridge shares, and the switching and sharing settings |
 | **Tasks** | running tasks with a live timer, then delegated tasks by time range (last 7 days first), searchable; open one to see the brief, the report and the full log |
 | **Office** | [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) embedded: your sessions and workers as pixel characters (optional) |
 | **Settings** | orchestrator (automatic, Claude Code or Codex) and one-click installation into each host; timeout; budgets; prices; office switches |
@@ -200,20 +201,29 @@ missing from a session that runs on your personal account, and vanish when Condu
 accounts.
 
 Conductor's **account bridge** keeps them all in every session, by default, as soon as two
-accounts are saved. It is an MCP server shipped with the plugin (`accounts`). For every saved
-account other than the one Claude Code is using, it offers:
+accounts are saved. It is an MCP server shipped with the plugin (`accounts`). It offers:
 
-- that account's connectors which the active account does not have itself, as
-  `<account>_<connector>__<tool>` (e.g. `second_figma__get_screenshot`). Calls go through
-  Anthropic's MCP proxy with that account's sign-in, the same way Claude Code calls them;
-- the Chrome browser whose Claude extension is signed in to that account, as
-  `<account>_chrome__<tool>` (e.g. `second_chrome__navigate`), by running Claude Code's own
-  `claude --claude-in-chrome-mcp` with that account's sign-in. It starts on the first browser call.
+- for every saved account other than the one Claude Code is using, that account's connectors
+  which the active account does not have itself, as `<account>_<connector>__<tool>` (e.g.
+  `second_figma__get_screenshot`). Calls go through Anthropic's MCP proxy with that account's
+  sign-in, the same way Claude Code calls them;
+- for every account with a browser connected (the active one too), the Chrome browser whose
+  Claude extension is signed in to it, as `<account>_chrome__<tool>` (e.g.
+  `second_chrome__navigate`), by running Claude Code's own `claude --claude-in-chrome-mcp` with
+  that account's sign-in. It starts on the first browser call.
 
 Neither sends a model request, so **an account at its usage limit still serves its connectors and
-its browser**. When the active account changes, the tools follow (the bridge tells Claude Code
-the list changed): the active account's own connectors and browser are always left to Claude
-Code.
+its browser**. When the active account changes, the connector tools follow (the bridge tells
+Claude Code the list changed); the active account's own connectors are left to Claude Code.
+
+**The browser follows the session, not the account.** The built-in `claude-in-chrome` tools reach
+the browser of whichever account Claude Code is signed in with. If Conductor switches accounts
+while a session is working in a browser, those tools would suddenly reach the *other* account's
+Chrome, without the session's tabs, pages and sign-ins. A `PreToolUse` hook (`lib/chromeguard.js`)
+remembers which account a session's browser work started on; after a switch it turns the
+built-in call away and points the model at the same tool on the original browser
+(`<old account>_chrome__<tool>`), which keeps working through the bridge. If that browser is no
+longer connected, the session simply follows the switch.
 
 ```bash
 claude-account connectors   # what the bridge offers right now, and why anything is skipped
@@ -314,5 +324,9 @@ Hesap köprüsü (varsayılan açık): bir hesaba eklenmiş claude.ai bağlayıc
 Drive…) ve Claude uzantısı o hesapla oturum açmış Chrome, Claude Code hangi hesapla çalışırsa
 çalışsın her oturumda `<hesap>_<bağlayıcı>__<araç>` ve `<hesap>_chrome__<araç>` araçlarıyla
 kullanılabilir. Çağrılar o hesabın girişiyle yapılır ve model kotası harcamaz; limitteki hesabın
-bağlayıcıları da çalışır. `claude-account connectors` neyin açık olduğunu gösterir;
-`CONDUCTOR_ACCOUNT_CONNECTORS=0` kapatır.
+bağlayıcıları da çalışır. Oturum ortasında hesap değişirse tarayıcı işi yeni hesabın Chrome'una
+değil, oturumun başladığı tarayıcıya devam eder (bir hook modeli o tarayıcının araçlarına
+yönlendirir). `claude-account connectors` neyin açık olduğunu gösterir;
+`CONDUCTOR_ACCOUNT_CONNECTORS=0` kapatır. Panelde **Kullanım** sayfası tüm modelleri (Claude Code,
+Codex ve worker görevleri) bir arada, **Hesaplar** sayfası hesapların kotasını ve neyin
+paylaşıldığını gösterir.

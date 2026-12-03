@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.12.0
+
+### Added
+
+- **Usage of every model on one page.** The dashboard's "Claude usage" page is now **Usage**: Claude
+  Code (its transcripts), Codex (its session files, and the token total each delegated `codex
+  exec` run prints) and every delegated task by worker and model, with source and project
+  filters, cost/token/task charts and model, project and session tables. Workers whose CLI prints
+  no token counts (Antigravity, Cursor, Copilot) are counted by tasks and time, and models without
+  a price are flagged instead of shown as $0.
+- **Accounts page.** Each Claude account's 5-hour and weekly use with reset times, switch and
+  "make main" buttons, the switch history, what the account bridge shares (connectors per account,
+  connected browsers, skipped connectors) with a "check again" button, and the switching and
+  sharing settings, which moved here from Settings. Usage older than 10 minutes is re-read when the
+  page or Overview loads (reading usage spends no tokens).
+- **The browser follows the session after an account switch.** The account bridge now offers every
+  account's Chrome (the active one's too) under stable `<account>_chrome__<tool>` names, and a new
+  `PreToolUse` hook (`lib/chromeguard.js`) points a session that started its browser work on one
+  account back to that browser when Claude Code has switched to another, instead of letting the
+  built-in tools land in a different Chrome without the session's tabs and sign-ins.
+
+### Fixed
+
+- **Usage stopped updating when one transcript could not be read.** A single file Claude Code's
+  user could not open (EACCES) ended every index scan, so the dashboard showed no Claude data for
+  weeks. Unreadable files are now skipped and counted.
+- **Bridged tools no longer vanish on a network hiccup or a slow browser pairing.** A failed
+  connector listing keeps the tools found before; a browser that answers "no browsers" right after
+  the bridge starts is asked again, and a browserless result is re-checked after 3 minutes instead
+  of 30.
+
+
 ## 0.11.0
 
 ### Added
