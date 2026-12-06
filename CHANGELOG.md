@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.18.0
+
+### Added
+
+- **A page for each project.** A card opens the project's page: what is going on (summary and
+  latest sessions), every number by service, its connections, the computers and paths with git
+  state, and its details to edit.
+- **Connect a service** is a page of tiles with each service's logo and what it shows; one opens a
+  form with where to find each key, and **Save and test** shows what came back.
+- **Parts.** Several repositories of one product (app, backend, website…) fold into one project:
+  one card and one page, each part keeping its own connections. `conductor-project set
+  part-of=<folder, key or name>` does it from Claude Code or Codex.
+- **More projects found:** folders Codex worked in, and git repositories and projects in the usual
+  code folders (`CONDUCTOR_PROJECT_DIRS` for more), not only folders Claude Code worked in.
+- **Paired computers send their project lists** with their cards, so a project that is only on one
+  computer shows on both, once.
+
+### Fixed
+
+- A device call (`device_run`, `device_job`…) no longer breaks when the dashboard restarts to a
+  newer version: the dashboard waits for remote calls and jobs to end before handing over, and
+  reading calls are retried until it is back.
+
 ## 0.17.1
 
 - Projects: folders that are not projects stay off the page: home folders, temp and

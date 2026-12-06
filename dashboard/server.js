@@ -37,7 +37,7 @@ const PORT = Number(process.env.CONDUCTOR_PANEL_PORT || 4747);
 const OFFICE_PORT = Number(process.env.CONDUCTOR_OFFICE_PORT || 4748);
 const HOST = '127.0.0.1';
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')).version; } catch { return '?'; } })();
-const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/i18n.js': 'i18n.js', '/modelnames.js': '../lib/modelnames.js' };
+const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/i18n.js': 'i18n.js', '/logos.js': 'logos.js', '/modelnames.js': '../lib/modelnames.js' };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 
 fs.mkdirSync(STATE, { recursive: true });
@@ -274,14 +274,25 @@ const remoteHost = createRemoteHost({
   onAction: r => ACC.notify(`${r.peer} ${r.op === 'r_claude' ? 'gave Claude Code a task' : r.op === 'r_write' ? 'wrote a file' : 'ran a command'} here: ${r.what}`),
 });
 // ───────────── the user's projects across their computers (lib/projects.js) ─────────────
-const portfolio = PF.createPortfolio({ home: HOME, configDir: CONF, stateDir: STATE, projectsDir: PROJECTS, deviceName: () => (sync ? sync.name : SYNC.defaultName()) });
+const portfolio = PF.createPortfolio({ home: HOME, configDir: CONF, stateDir: STATE, projectsDir: PROJECTS, deviceName: () => (sync ? sync.name : SYNC.defaultName()),
+  scanDirs: String(({ ...S.general(), ...process.env }).CONDUCTOR_PROJECT_DIRS || '').split(path.delimiter).map(x => x.trim()).filter(Boolean), log: m => console.log(m) });
+setTimeout(() => portfolio.discover().catch(() => {}), 3000).unref();
 let idleSync = null; // the catalog of this computer's projects, also when sync is off (nothing is opened)
 const localCatalog = () => (sync || (idleSync = idleSync || SYNC.createSync({ projectsDir: PROJECTS, stateDir: STATE, discovery: false }))).catalog();
 const summaryMode = () => ({ ...S.general(), ...process.env }).CONDUCTOR_PROJECT_SUMMARY || 'auto';
+// What a paired computer gets: the cards, and every project on this computer (Claude Code's and
+// Codex's folders, and those in the usual code folders), so it shows them too.
+async function portfolioSnap() {
+  const [cat, disk] = await Promise.all([localCatalog().catch(() => []), portfolio.discover().catch(() => [])]);
+  const m = new Map();
+  for (const p of disk) m.set(p.key, { key: p.key, label: p.label, root: p.root, last: p.mtime || 0, git: null });
+  for (const p of cat) { const c = m.get(p.key); m.set(p.key, { key: p.key, label: p.label, root: p.root, last: Math.max(p.mtime || 0, c ? c.last : 0), git: p.git || null }); }
+  return { ...portfolio.snapshot(), platform: process.platform, projects: [...m.values()] };
+}
 let pfBusy = { summaries: new Set(), refresh: new Set() };
 async function projectList() {
   const [local, st] = await Promise.all([localCatalog().catch(() => []), sync ? sync.status().catch(() => null) : null]);
-  const list = await portfolio.list({ local, peers: st ? st.peers : [] });
+  const list = await portfolio.list({ local, peers: st ? st.peers : [], found: await portfolio.discover().catch(() => []) });
   const now = Date.now();
   // numbers older than 30 minutes are fetched again in the background, a few projects at a time
   for (const p of list.filter(p => (p.connections.length || /^git:github\.com\//.test(p.key)) && now - p.last < 90 * 86400e3)) {
@@ -319,7 +330,7 @@ async function syncApply() {
   syncError = '';
   if (!c.on) return;
   const s = SYNC.createSync({
-    projectsDir: PROJECTS, stateDir: STATE, name: c.name, port: c.port, days: c.days, log: m => console.log(m), remote: remoteHost, portfolio: async () => portfolio.snapshot(),
+    projectsDir: PROJECTS, stateDir: STATE, name: c.name, port: c.port, days: c.days, log: m => console.log(m), remote: remoteHost, portfolio: portfolioSnap,
     onPairRequest: r => ACC.notify(`${r.name} wants to pair for session sync (code ${r.code}). Accept it on the dashboard's Devices page if ${r.name} shows the same code.`),
   });
   try { await s.start(); sync = s; } catch (e) { syncError = e.code === 'EADDRINUSE' ? `port ${c.port} is in use` : String(e.message || e); await s.stop().catch(() => {}); }
@@ -397,10 +408,11 @@ const POST = {
     if (!sync) return [400, { ok: false, error: 'sync is off on this computer: turn it on in the dashboard → Devices' }];
     const op = String(b.op || '');
     if (!/^r_(info|ls|read|write|exec|claude|job|stop)$/.test(op)) return [400, { ok: false, error: 'bad op' }];
+    remoteCalls++;
     try {
       const { head, raw } = await sync.call(String(b.device || ''), { ...(b.args || {}), op });
       return [200, { ...head, text: raw && raw.length ? raw.toString('utf8') : undefined }];
-    } catch (e) { return [200, { ok: false, error: String(e.message || e) }]; }
+    } catch (e) { return [200, { ok: false, error: String(e.message || e) }]; } finally { remoteCalls--; }
   },
   '/api/remote/devices': async () => [200, { ok: true, on: !!sync, devices: sync ? (await sync.status()).peers.map(p => ({ name: p.name, platform: p.platform, online: p.online, allows: p.remote || 'unknown', waiting: p.waiting })) : [] }],
   // `conductor-panel start` asks an outdated dashboard to quit this way where it cannot signal it (Windows)
@@ -538,8 +550,13 @@ function newerInstall() {
   return best;
 }
 let handingOver = false;
+// Work that a restart would cut off: a paired computer's call being answered or asked through
+// here, or a job it started here. The newer version takes over once they are done.
+let remoteCalls = 0;
+const remoteBusy = () => remoteCalls > 0 || (remoteHost && [...remoteHost.jobs.values()].some(j => !j.done));
 async function handOver(next) {
   if (handingOver || !next) return;
+  if (remoteBusy()) { console.log(`conductor dashboard ${VERSION}: ${path.basename(next)} is installed; handing over when remote work ends`); return; }
   handingOver = true;
   console.log(`conductor dashboard ${VERSION}: ${path.basename(next)} is installed, handing over`);
   if (sync) await sync.stop().catch(() => {});

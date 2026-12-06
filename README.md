@@ -150,10 +150,15 @@ on several transcript lines. Prices are editable under Settings → Pricing.
 
 ## Projects
 
-The **Projects** page lists every project Claude Code or Codex has worked in, on this computer and
-on your paired ones; a project on both is one card. Each card shows:
+The **Projects** page lists every project on this computer and on your paired ones: the folders
+Claude Code and Codex worked in, and the git repositories and projects in the usual code folders
+(Desktop, Documents, `~/projects`, `~/code`, `~/dev`, `~/src`, Android Studio and Unity folders…;
+add your own with `CONDUCTOR_PROJECT_DIRS`). A project on two computers is one card: the same git
+remote, or the same folder name. Each computer sends the other its list with the cards, so a
+project only on the PC shows on the Mac too, and a change on one shows on the other within two
+minutes. Each card shows:
 
-![Projects page: cards for a live game with App Store, Google Play and Adapty numbers, an app waiting for App Store review with a Turkish summary, a Steam playtest and a live API with Sentry and Vercel (demo data)](docs/screenshots/projects.jpg)
+![Projects page: a live game with two parts and App Store, Google Play and Adapty numbers, an app waiting for App Store review with a Turkish summary, a game in development and a Steam playtest (demo data)](docs/screenshots/projects.jpg)
 
 - **What it is and where it stands:** type (app, game, website, service, tool…), platforms and
   stage: idea, in development, testing, in review, live or paused. Type and platforms are guessed
@@ -182,6 +187,20 @@ on your paired ones; a project on both is one card. Each card shows:
 | Any JSON API | the fields you pick from any JSON endpoint | URL, optional header |
 | Command | whatever a script in the project prints | a command; Claude can write the script |
 
+Click a card for the project's page: the summary and its latest sessions, every number by service,
+the connections, the computers and paths with git state, and the details you can edit. **Connect a
+service** opens every service as a tile with its logo; pick one, fill in what it asks (the page
+says where to find each key), and **Save and test** shows what it returned.
+
+![A project page: summary and latest sessions, numbers from Adapty, Google Play and App Store Connect, and on the side the computers and folders of the project and its two parts (demo data)](docs/screenshots/project.jpg)
+
+![Connect a service: every service as a tile with its logo, grouped into code, stores, analytics, revenue, errors, hosting and anything else; the connected ones are marked (demo data)](docs/screenshots/connect.jpg)
+
+**Parts:** a product often lives in several repositories, such as the app, its backend, its
+website. On the app's page, **Add as a part** folds the others in: one card, their numbers,
+sessions and computers on one page, each part still with its own connections. **Separate** undoes
+it.
+
 Keys stay in `~/.config/conductor/integrations.json` (mode 600) on the computer you entered them
 on, and never reach the browser. Paired computers exchange the cards and the latest numbers, not
 the keys, so both show the same thing.
@@ -193,6 +212,7 @@ tells them how):
 conductor-project                                   # this folder's card
 conductor-project set kind=game stage=test platforms=ios,android \
   note="TestFlight build 1.3 is out; waiting for feedback before the store submission"
+conductor-project set part-of=../my-app                # this folder is a part of my-app
 conductor-project list
 ```
 
@@ -456,7 +476,7 @@ Everything can be set from the dashboard. These are the underlying files:
 
 | Path | Contents |
 |---|---|
-| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS`, `CONDUCTOR_REMOTE` (off, read, full), `CONDUCTOR_PROJECT_SUMMARY` (auto, off) |
+| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS`, `CONDUCTOR_REMOTE` (off, read, full), `CONDUCTOR_PROJECT_SUMMARY` (auto, off), `CONDUCTOR_PROJECT_DIRS` (more folders that hold projects) |
 | `~/.config/conductor/workers.json` | per-worker `enabled` / `model` / `goodAt` / `pool` (`[{ model, weight }]`), plus `custom` CLI definitions |
 | `~/.config/conductor/projects.json` | project cards (type, stage, platforms, notes); shared with paired computers |
 | `~/.config/conductor/integrations.json` | project connections with their keys (mode 600; stays on this computer) |
@@ -539,5 +559,10 @@ oyun, site…), aşaması (fikir, geliştirmede, testte, incelemede, yayında), 
 dilinde yazılmış "şu an ne yapılıyor" özeti ve bağlı servislerden canlı rakamlar: App Store
 Connect (inceleme durumu, puan, indirme, gelir), Google Play (sürümler, puan), Firebase / Google
 Analytics (kullanıcılar), Adapty, RevenueCat, Stripe (gelir), Sentry (hatalar), Vercel, Steam,
-itch.io, GitHub ve her JSON API ya da komut. Anahtarlar girildikleri bilgisayarda kalır (mode 600).
-Claude ve Codex kartları `conductor-project set stage=test note="…"` ile güncel tutar.
+itch.io, GitHub ve her JSON API ya da komut. Projeler Claude Code ve Codex oturumlarından ve olağan
+kod klasörlerinden (Masaüstü, Belgeler, ~/projects…) kendiliğinden bulunur; her bilgisayar
+listesini eşleştiği bilgisayara gönderir, aynı proje tek kart olur. Karta tıklayınca projenin
+sayfası açılır; **Servis bağla** her servisi logolu bir kutu olarak gösterir. Ayrı repolardaki
+backend, web sitesi gibi parçalar **Parça olarak ekle** ile tek projede toplanır. Anahtarlar
+girildikleri bilgisayarda kalır (mode 600). Claude ve Codex kartları
+`conductor-project set stage=test part-of=<proje> note="…"` ile güncel tutar.

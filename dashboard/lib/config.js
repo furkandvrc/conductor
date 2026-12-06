@@ -35,6 +35,7 @@ const CONDUCTOR_KEYS = {
   CONDUCTOR_SYNC_PORT: v => v === '' || (/^\d+$/.test(v) && +v >= 1024 && +v <= 65535),
   CONDUCTOR_REMOTE: v => v === '' || /^(off|read|full)$/.test(v),
   CONDUCTOR_PROJECT_SUMMARY: v => v === '' || /^(auto|off)$/.test(v),
+  CONDUCTOR_PROJECT_DIRS: v => v.length < 2000,
   CONDUCTOR_SYNC_DAYS: v => v === '' || (/^\d+$/.test(v) && +v >= 1 && +v <= 365),
 };
 

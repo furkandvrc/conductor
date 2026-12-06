@@ -140,3 +140,41 @@ test('paired computers exchange their project cards over the encrypted channel',
     assert.deepStrictEqual(await b.portfolios(), {}); // the mac offers none
   } finally { await a.stop(); await b.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('projects are found in code folders and Codex sessions, and a paired computer\'s list shows them', async () => {
+  const home = tmp();
+  try {
+    const code = path.join(home, 'Documents', 'projects');
+    fs.mkdirSync(path.join(code, 'shop', '.git'), { recursive: true });
+    fs.mkdirSync(path.join(code, 'notes'), { recursive: true }); // neither git nor a known project: skipped
+    fs.mkdirSync(path.join(home, 'work', 'api'), { recursive: true }); fs.writeFileSync(path.join(home, 'work', 'api', 'go.mod'), 'module x');
+    const cx = path.join(home, '.codex', 'sessions', '2026', '12', '06'); fs.mkdirSync(cx, { recursive: true });
+    fs.writeFileSync(path.join(cx, 'rollout-1.jsonl'), JSON.stringify({ type: 'session_meta', payload: { cwd: path.join(home, 'work', 'api') } }) + '\n');
+    const pf = mk(home);
+    const found = await pf.discover();
+    assert.deepStrictEqual(found.map(p => p.label).sort(), ['api', 'shop']);
+    // the PC sends its own list with its cards; the same key is one card with both computers
+    pf.merge('pc', { platform: 'win32', meta: {}, projects: [{ key: 'dir:shop', label: 'shop', root: 'C:\\code\\shop', last: 5 }, { key: 'dir:game', label: 'game', root: 'C:\\code\\game', last: 9 }, { key: 'dir:tmp', label: 'tmp', root: 'C:\\Users\\me\\AppData\\Local\\Temp\\x', last: 1 }] });
+    const list = await pf.list({ found, peers: [{ name: 'pc', online: true, platform: 'win32', projects: [] }] });
+    const shop = list.find(p => p.key === 'dir:shop');
+    assert.deepStrictEqual(shop.where.map(w => w.device), ['mac', 'pc']);
+    assert.ok(list.some(p => p.key === 'dir:game' && p.where[0].online));
+    assert.ok(!list.some(p => p.key === 'dir:tmp'));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a project can be a part of another (backend, web…); loops and unknown targets are ignored', async () => {
+  const home = tmp();
+  try {
+    const pf = mk(home);
+    pf.setMeta('dir:app', { name: 'App' });
+    pf.setMeta('dir:api', { partOf: 'dir:app' });
+    pf.setMeta('dir:web', { partOf: 'dir:api' }); // a part of a part belongs to the top
+    pf.setMeta('dir:x', { partOf: 'dir:y' }); pf.setMeta('dir:y', { partOf: 'dir:x' });
+    pf.setMeta('dir:z', { partOf: 'dir:nowhere' });
+    assert.throws(() => pf.setMeta('dir:app', { partOf: 'dir:app' }), /part of itself/);
+    assert.throws(() => pf.setMeta('dir:app', { partOf: 'nope' }), /key of another project/);
+    const by = Object.fromEntries((await pf.list({})).map(p => [p.key, p.partOf]));
+    assert.deepStrictEqual(by, { 'dir:app': '', 'dir:api': 'dir:app', 'dir:web': 'dir:app', 'dir:x': '', 'dir:y': '', 'dir:z': '' });
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

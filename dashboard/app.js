@@ -1071,14 +1071,54 @@ const pfName = x => { const v = t('pj.pf.' + x); return v === 'pj.pf.' + x ? x :
 const STAGE_TONE = { live: 'good', review: 'warn', test: 'warn', dev: 'on', idea: 'plain', paused: 'plain' };
 const KIND_COLOR = { app: 'var(--s1)', game: 'var(--s2)', web: 'var(--s3)', api: 'var(--s7)', tool: 'var(--s4)', library: 'var(--s5)', other: 'var(--sx)' };
 let pfState = { stage: 'all', q: '', data: null };
+// #/projects                         every project (parts folded into the project they belong to)
+// #/projects/<key>                   one project: what is going on, numbers, connections, parts, where, details
+// #/projects/<key>/connect           every service it can be connected to, as tiles
+// #/projects/<key>/connect/<type>[/<id>]   connecting one (or changing a connection)
+const pjHref = (key, ...rest) => `#/projects/${encodeURIComponent(key)}${rest.length ? '/' + rest.map(encodeURIComponent).join('/') : ''}`;
+const pjPath = () => {
+  const m = location.hash.match(/^#\/projects\/([^/?]+)(?:\/(connect)(?:\/([^/?]+)(?:\/([^/?]+))?)?)?/);
+  return m ? { key: decodeURIComponent(m[1]), connect: !!m[2], type: m[3] && decodeURIComponent(m[3]), id: m[4] && decodeURIComponent(m[4]) } : null;
+};
+// A project with its parts: one product whose backend, website… live in their own folders.
+function pjGroup(all) {
+  const by = new Map(all.map(p => [p.key, p]));
+  const tops = all.filter(p => !p.partOf || !by.has(p.partOf));
+  for (const t of tops) t.parts = all.filter(p => p.partOf === t.key);
+  return tops;
+}
+const pjMembers = p => [p, ...(p.parts || [])];
+const pjLast = p => Math.max(...pjMembers(p).map(x => x.last || 0));
+const pjSummary = p => pjMembers(p).map(x => x.summary).filter(Boolean).sort((a, b) => b.at - a.at)[0] || null;
+// The devices a project (and its parts) is on, one chip per device.
+const pjWhere = p => { const m = new Map(); for (const x of pjMembers(p)) for (const w of x.where) if (!m.has(w.device)) m.set(w.device, w); return [...m.values()]; };
+// What its connections returned, with the part they belong to.
+function pjResults(p) {
+  const out = [];
+  for (const x of pjMembers(p)) for (const [id, r] of Object.entries(x.results || {})) {
+    const conn = x.connections.find(c => c.id === id);
+    out.push({ id, r, conn, owner: x, type: conn ? conn.type : r.type, name: conn ? conn.label : r.type === 'github' ? 'GitHub' : r.type });
+  }
+  return out;
+}
+const pjAv = (p, size) => h('span', { class: 'av', style: `background:${KIND_COLOR[p.kind] || 'var(--sx)'};--av:${size || 40}px`, 'aria-hidden': 'true' }, (p.name || '?')[0].toUpperCase());
+const pjKindLine = p => [p.kind ? t('pj.kind.' + p.kind) : t('pj.kindUnknown'), p.platforms.length ? p.platforms.map(pfName).join(', ') : ''].filter(Boolean).join(' · ');
+const pjStage = p => p.stage ? h('span', { class: 'badge ' + (STAGE_TONE[p.stage] || 'plain') }, t('pj.stage.' + p.stage)) : null;
+const pjCrumbs = (...items) => h('nav', { class: 'crumbs', 'aria-label': t('pj.title') }, h('a', { href: '#/projects' }, t('pj.title')), items.map(([label, href]) => [h('span', { 'aria-hidden': 'true' }, '/'), href ? h('a', { href }, label) : h('span', {}, label)]));
+const pjMetrics = (ms, n) => ms.length ? h('div', { class: 'pj-metrics' }, ms.slice(0, n).map(m => h('div', { class: 'pj-m' + (m.tone ? ' ' + m.tone : ''), title: m.from || '' }, h('span', { class: 'l' }, m.label), h('b', {}, m.value), m.sub ? h('span', { class: 'note' }, m.sub) : null))) : null;
+const pjLines = (ls, n) => ls.length ? h('ul', { class: 'pj-lines' }, ls.slice(0, n).map(l => h('li', {}, h('i', { class: 'dot ' + (l.tone === 'good' ? 'on' : l.tone === 'bad' ? 'off' : l.tone === 'warn' ? 'warn' : '') }), h('b', {}, l.label), ' ', l.text))) : null;
+
 async function pageProjects() {
   const seq = routeSeq;
   const d = await api('/api/projects');
   if (seq !== routeSeq) return;
   pfState.data = d;
-  const all = d.projects;
+  const at = pjPath();
+  if (at) return at.connect ? (at.type ? pageConnectForm(d, at) : pageConnectPick(d, at)) : pageProject(d, at);
+  const all = pjGroup(d.projects.map(p => ({ ...p })));
+  const text = p => pjMembers(p).map(x => `${x.name} ${x.key} ${x.kind} ${x.platforms.join(' ')}`).join(' ').toLowerCase();
   const shown = () => all.filter(p => (pfState.stage === 'hidden' ? p.hidden : !p.hidden) && (pfState.stage === 'all' || pfState.stage === 'hidden' || p.stage === pfState.stage)
-    && (!pfState.q || `${p.name} ${p.key} ${p.kind} ${p.platforms.join(' ')}`.toLowerCase().includes(pfState.q.toLowerCase())));
+    && (!pfState.q || text(p).includes(pfState.q.toLowerCase()))).sort((a, b) => pjLast(b) - pjLast(a));
   const count = st => all.filter(p => !p.hidden && (st === 'all' || p.stage === st)).length;
   const stages = [['all', t('pj.all')], ...d.stages.map(s => [s, t('pj.stage.' + s)]), ['hidden', t('pj.hiddenTab')]].filter(([s]) => s === 'all' || (s === 'hidden' ? all.some(p => p.hidden) : count(s) > 0));
   const grid = h('div', { class: 'pgrid' });
@@ -1092,124 +1132,220 @@ async function pageProjects() {
       d.sync ? h('button', { class: 'btn', title: t('pj.fromPeersTip'), onclick: async e => { e.target.disabled = true; await post('/api/projects/sync'); route(); } }, t('pj.fromPeers')) : null),
     h('div', { class: 'pj-tabs' }, seg(stages.map(([s, l]) => [s, s === 'hidden' ? l : `${l} ${count(s)}`]), pfState.stage, v => { pfState.stage = v; route(); })),
     grid,
-    h('p', { class: 'note mt' }, t('pj.cli'), ' ', h('code', { class: 'mono' }, 'conductor-project set stage=test kind=game'), ' · ', d.summaryMode === 'auto' ? t('pj.autoSummary') : t('pj.manualSummary'))));
+    h('p', { class: 'note mt' }, t('pj.cli'), ' ', h('code', { class: 'mono' }, 'conductor-project set stage=test part-of=<project>'), ' · ', d.summaryMode === 'auto' ? t('pj.autoSummary') : t('pj.manualSummary'))));
   draw();
   // the numbers and summaries fill in as they arrive
-  if (all.some(p => p.busy.summary || p.busy.refresh)) setTimeout(() => { if (main.dataset.page === 'projects' && seq === routeSeq && !dlg.open && !editing()) route(); }, 5000);
+  if (d.projects.some(p => p.busy.summary || p.busy.refresh)) setTimeout(() => { if (main.dataset.view === location.hash && seq === routeSeq) route(); }, 5000);
 }
+
+// A card is a link to the project's page: what it is, where, what is going on, its main numbers.
 function projectCard(p) {
-  const metrics = [], lines = [], errs = [];
-  for (const [id, r] of Object.entries(p.results || {})) {
-    const conn = p.connections.find(c => c.id === id), name = conn ? conn.label : r.type === 'github' ? 'GitHub' : r.type;
-    if (!r.ok) { errs.push({ name, error: r.error, id }); continue; }
-    for (const m of r.metrics || []) metrics.push({ ...m, from: name });
-    for (const l of r.lines || []) lines.push({ ...l, from: name });
-  }
-  const here = p.where.find(w => w.here), g = (here && here.git) || p.git;
-  const stage = p.stage ? h('span', { class: 'badge ' + (STAGE_TONE[p.stage] || 'plain') }, t('pj.stage.' + p.stage)) : h('button', { class: 'badge plain dashed', onclick: () => editProject(p) }, t('pj.setStage'));
-  const sum = p.summary;
-  const summaryEl = p.busy.summary && !sum ? h('p', { class: 'pj-sum note' }, t('pj.summarizing'))
-    : sum ? h('div', { class: 'pj-sum' }, h('p', { title: t('pj.more'), onclick: e => e.currentTarget.classList.toggle('open') }, sum.text), h('span', { class: 'note' }, sum.written ? t('pj.noteBy', { by: sum.by, ago: rel(sum.at / 1000) }) : t('pj.summaryAgo', { ago: rel(sum.at / 1000) }), p.dirs.length ? [' · ', h('button', { class: 'linkbtn', onclick: e => summarize(p, e.target) }, p.busy.summary ? t('pj.summarizing') : t('pj.resummarize'))] : null))
-      : p.sessions.length ? h('ul', { class: 'pj-sess' }, p.sessions.slice(0, 3).map(s => h('li', {}, s.title || '–', h('span', { class: 'note' }, ` · ${s.device}, ${rel(s.at / 1000)}`))))
-        : p.dirs.length ? h('p', { class: 'pj-sum note' }, h('button', { class: 'linkbtn', onclick: e => summarize(p, e.target) }, t('pj.summarize'))) : null;
-  return h('article', { class: 'card pcard' + (p.hidden ? ' dim' : '') },
-    h('div', { class: 'pj-top' },
-      h('span', { class: 'av', style: `background:${KIND_COLOR[p.kind] || 'var(--sx)'}`, 'aria-hidden': 'true' }, (p.name || '?')[0].toUpperCase()),
-      h('div', { class: 'grow' }, h('h3', {}, p.name), h('span', { class: 'note' }, [p.kind ? t('pj.kind.' + p.kind) : t('pj.kindUnknown'), p.platforms.length ? p.platforms.map(pfName).join(', ') : ''].filter(Boolean).join(' · '))),
-      stage, h('button', { class: 'btn tiny', onclick: () => editProject(p) }, t('pj.edit'))),
-    p.description ? h('p', { class: 'pj-desc' }, p.description) : null,
-    h('div', { class: 'pj-where' }, p.where.map(w => h('span', { class: 'chipx', title: w.root }, h('i', { class: 'dot ' + (w.here || w.online ? 'on' : '') }), w.device)),
-      g && g.branch ? h('span', { class: 'note' }, `${g.branch}${g.dirty ? ' · ' + t('pj.dirty', { n: g.dirty }) : ''}${g.ahead ? ' · ' + t('pj.ahead', { n: g.ahead }) : ''}`) : null,
-      p.last ? h('span', { class: 'note grow-r' }, t('pj.active', { ago: rel(p.last / 1000) })) : null),
-    summaryEl,
-    metrics.length ? h('div', { class: 'pj-metrics' }, metrics.slice(0, 8).map(m => h('div', { class: 'pj-m' + (m.tone ? ' ' + m.tone : ''), title: m.from }, h('span', { class: 'l' }, m.label), h('b', {}, m.value), m.sub ? h('span', { class: 'note' }, m.sub) : null))) : null,
-    lines.length ? h('ul', { class: 'pj-lines' }, lines.slice(0, 6).map(l => h('li', {}, h('i', { class: 'dot ' + (l.tone === 'good' ? 'on' : l.tone === 'bad' ? 'off' : l.tone === 'warn' ? 'warn' : '') }), h('b', {}, l.label), ' ', l.text))) : null,
-    errs.map(e => h('p', { class: 'msg-err small' }, `${e.name}: ${e.error} `, p.connections.some(c => c.id === e.id) ? h('button', { class: 'linkbtn', onclick: () => editProject(p, e.id) }, t('pj.fix')) : null)),
+  const res = pjResults(p), sum = pjSummary(p), last = pjLast(p);
+  const metrics = res.filter(x => x.r.ok).flatMap(x => (x.r.metrics || []).map(m => ({ ...m, from: x.name })));
+  const lines = res.filter(x => x.r.ok).flatMap(x => (x.r.lines || []).map(l => ({ ...l, from: x.name })));
+  const errs = res.filter(x => !x.r.ok).length;
+  // GitHub repositories are connected by themselves (gh)
+  const conns = pjMembers(p).flatMap(x => [...x.connections, ...(/^git:github\.com\//.test(x.key) && !x.connections.some(c => c.type === 'github') ? [{ type: 'github', auto: true }] : [])]);
+  return h('a', { class: 'card pcard' + (p.hidden ? ' dim' : ''), href: pjHref(p.key) },
+    h('div', { class: 'pj-top' }, pjAv(p),
+      h('div', { class: 'grow' }, h('h3', {}, p.name), h('span', { class: 'note' }, pjKindLine(p))),
+      pjStage(p)),
+    p.parts.length ? h('div', { class: 'pj-parts' }, p.parts.map(x => h('span', { class: 'chipx' }, h('i', { class: 'sw', style: `background:${KIND_COLOR[x.kind] || 'var(--sx)'}` }), x.name))) : null,
+    h('div', { class: 'pj-where' }, pjWhere(p).map(w => h('span', { class: 'chipx', title: w.root }, h('i', { class: 'dot ' + (w.here || w.online ? 'on' : '') }), w.device)),
+      last ? h('span', { class: 'note grow-r' }, t('pj.active', { ago: rel(last / 1000) })) : null),
+    sum ? h('p', { class: 'pj-sum clamp3' }, sum.text) : p.busy.summary ? h('p', { class: 'pj-sum note' }, t('pj.summarizing')) : null,
+    pjMetrics(metrics, 4),
+    pjLines(lines, 3),
     h('div', { class: 'pj-foot' },
-      p.connections.map(c => h('span', { class: 'chipx' }, h('i', { class: 'dot ' + (p.results[c.id] ? (p.results[c.id].ok ? 'on' : 'off') : '') }), c.label)),
-      p.resultsFrom ? h('span', { class: 'note' }, t('pj.fromDevice', { d: p.resultsFrom })) : null,
-      h('button', { class: 'btn tiny', onclick: () => editProject(p, 'new') }, t('pj.connect')),
-      (p.connections.length || /^git:github\.com\//.test(p.key)) ? h('button', { class: 'btn tiny grow-r', disabled: p.busy.refresh, onclick: async e => { e.target.disabled = true; e.target.textContent = t('pj.refreshing'); await post('/api/projects/refresh', { key: p.key }); route(); } }, p.busy.refresh ? t('pj.refreshing') : t('pj.refresh')) : null));
+      conns.length ? h('span', { class: 'logos' }, [...new Map(conns.map(c => [c.type, c])).values()].slice(0, 6).map(c => logo(c.type, 22))) : null,
+      h('span', { class: 'note' }, conns.length === 1 ? t('pj.connsOne') : conns.length ? t('pj.connsN', { n: conns.length }) : t('pj.noConns')),
+      errs ? h('span', { class: 'msg-err small' }, t('pj.errsN', { n: errs })) : null,
+      h('span', { class: 'go grow-r', 'aria-hidden': 'true' }, '→')));
 }
+
 async function summarize(p, btn) {
   btn.disabled = true; btn.textContent = t('pj.summarizing');
   const r = await post('/api/projects/summary', { key: p.key });
   if (!r.ok) { btn.textContent = r.error; return; }
   route();
 }
-// The editor: what the project is, and its connections.
-function editProject(p, focus) {
-  const d = pfState.data, msg = h('span', { role: 'status' });
-  const say = (ok, text) => { msg.className = ok ? 'msg-ok' : 'msg-err'; msg.textContent = text; };
-  const name = h('input', { type: 'text', value: p.name, 'aria-label': t('pj.f.name') });
-  const kind = h('select', { 'aria-label': t('pj.f.kind') }, h('option', { value: '' }, '–'), d.kinds.map(k => h('option', { value: k, selected: k === p.kind }, t('pj.kind.' + k))));
-  const stage = h('select', { 'aria-label': t('pj.f.stage') }, h('option', { value: '' }, '–'), d.stages.map(k => h('option', { value: k, selected: k === p.stage }, t('pj.stage.' + k))));
-  const platforms = h('input', { type: 'text', value: p.platforms.join(', '), placeholder: 'ios, android, web, steam', 'aria-label': t('pj.f.platforms') });
-  const desc = h('textarea', { rows: 2, 'aria-label': t('pj.f.desc') }, p.description);
-  const links = h('textarea', { rows: 2, placeholder: 'App Store | https://apps.apple.com/…', 'aria-label': t('pj.f.links') }, p.links.map(l => `${l.label} | ${l.url}`).join('\n'));
-  const note = h('textarea', { rows: 3, placeholder: t('pj.f.notePh'), 'aria-label': t('pj.f.note') }, p.summary && p.summary.written ? p.summary.text : '');
-  const hidden = h('input', { type: 'checkbox', checked: p.hidden });
-  const save = async () => {
-    const body = { key: p.key, name: name.value, kind: kind.value, stage: stage.value, platforms: platforms.value, description: desc.value, hidden: hidden.checked,
-      links: links.value.split('\n').map(l => l.split('|')).filter(x => x.length >= 2).map(([a, ...b]) => ({ label: a.trim(), url: b.join('|').trim() })) };
-    if (note.value.trim() !== (p.summary && p.summary.written ? p.summary.text : '')) body.summary = note.value.trim();
-    const r = await post('/api/projects/save', body);
-    say(r.ok, r.ok ? t('common.saved') : r.error);
-    if (r.ok) setTimeout(() => { dlg.close(); route(); }, 400);
+
+// ── one project ──
+function pageProject(d, at) {
+  const flat = d.projects.map(x => ({ ...x }));
+  const tops = pjGroup(flat);
+  const p = flat.find(x => x.key === at.key);
+  if (!p) { main.replaceChildren(h('div', {}, pjCrumbs(), h('div', { class: 'empty' }, t('pj.gone')))); return; }
+  p.parts = p.parts || [];
+  const parent = p.partOf ? flat.find(x => x.key === p.partOf) : null;
+  document.title = `${p.name} · Conductor`;
+  const members = pjMembers(p), sum = pjSummary(p), res = pjResults(p);
+  const canRefresh = members.some(x => x.connections.length || /^git:github\.com\//.test(x.key));
+  const save = (key, patch) => post('/api/projects/save', { key, ...patch });
+
+  // head
+  const head = h('div', { class: 'pd-head' }, pjAv(p, 56),
+    h('div', { class: 'grow' }, h('h1', {}, p.name),
+      h('p', {}, pjKindLine(p), p.parts.length ? ` · ${t('pj.nParts', { n: p.parts.length })}` : '', ' ', pjStage(p)),
+      p.description ? h('p', { class: 'pd-desc' }, p.description) : null,
+      p.links.length ? h('div', { class: 'pd-links' }, p.links.map(l => h('a', { class: 'chipx', href: l.url, target: '_blank', rel: 'noopener' }, l.label, ' ↗'))) : null),
+    h('div', { class: 'filters' },
+      canRefresh ? h('button', { class: 'btn', disabled: p.busy.refresh, onclick: async e => { e.target.disabled = true; e.target.textContent = t('pj.refreshing'); await Promise.all(members.map(x => post('/api/projects/refresh', { key: x.key }))); route(); } }, p.busy.refresh ? t('pj.refreshing') : t('pj.refresh')) : null,
+      h('a', { class: 'btn primary', href: pjHref(p.key, 'connect') }, t('pj.addConn'))));
+
+  // what is going on now
+  const sessions = members.flatMap(x => x.sessions.map(s => ({ ...s, part: x === p ? '' : x.name }))).sort((a, b) => b.at - a.at).slice(0, 5);
+  const now = h('section', { class: 'card' }, h('h2', {}, t('pj.now'), members.some(x => x.dirs.length) ? h('button', { class: 'linkbtn small', onclick: e => summarize(members.filter(x => x.dirs.length).sort((a, b) => b.last - a.last)[0], e.target) }, p.busy.summary ? t('pj.summarizing') : sum ? t('pj.resummarize') : t('pj.summarize')) : null),
+    sum ? [h('p', { class: 'pd-sum' }, sum.text), h('p', { class: 'note' }, sum.written ? t('pj.noteBy', { by: sum.by, ago: rel(sum.at / 1000) }) : t('pj.summaryAgo', { ago: rel(sum.at / 1000) }))]
+      : h('p', { class: 'note' }, p.busy.summary ? t('pj.summarizing') : t('pj.noSummary')),
+    sessions.length ? h('ul', { class: 'pd-sess' }, sessions.map(s => h('li', {}, h('span', {}, s.title || '–'), h('span', { class: 'note' }, [s.part, s.device, rel(s.at / 1000)].filter(Boolean).join(' · '))))) : null);
+
+  // numbers, one block per connection
+  const numbers = h('section', { class: 'card' }, h('h2', {}, t('pj.numbers')),
+    res.length ? h('div', { class: 'pd-blocks' }, res.map(x => h('div', { class: 'pd-block' },
+      h('div', { class: 'pd-bh' }, logo(x.type, 24), h('b', {}, x.name), x.owner !== p ? h('span', { class: 'chipx' }, x.owner.name) : null,
+        h('span', { class: 'note grow-r' }, x.r.ok ? t('pj.c.okAgo', { ago: rel(x.r.at / 1000) }) : '')),
+      x.r.ok ? [pjMetrics((x.r.metrics || []), 12), pjLines(x.r.lines || [], 12)]
+        : h('p', { class: 'msg-err small' }, x.r.error, ' ', x.conn ? h('a', { class: 'linkbtn', href: pjHref(x.owner.key, 'connect', x.conn.type, x.conn.id) }, t('pj.fix')) : null))))
+      : h('div', { class: 'pd-empty' }, h('p', {}, t('pj.noNumbers')), h('a', { class: 'btn', href: pjHref(p.key, 'connect') }, t('pj.addConn'))));
+
+  // connections as tiles; a part's under its name
+  const connTiles = x => h('div', { class: 'cx-row' },
+    x.connections.map(c => { const r = x.results[c.id]; return h('a', { class: 'cx-mini', href: pjHref(x.key, 'connect', c.type, c.id) }, logo(c.type, 32), h('span', { class: 'grow' }, h('b', {}, c.label), h('span', { class: 'note' }, h('i', { class: 'dot ' + (r ? (r.ok ? 'on' : 'off') : '') }), r ? (r.ok ? t('pj.c.okAgo', { ago: rel(r.at / 1000) }) : t('pj.c.failing')) : t('pj.c.notRun')))); }),
+    /^git:github\.com\//.test(x.key) && !x.connections.some(c => c.type === 'github') ? h('span', { class: 'cx-mini auto' }, logo('github', 32), h('span', { class: 'grow' }, h('b', {}, 'GitHub'), h('span', { class: 'note' }, t('pj.cx.auto')))) : null,
+    h('a', { class: 'cx-mini add', href: pjHref(x.key, 'connect') }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '+'), h('b', {}, t('pj.addConn'))));
+  const connections = h('section', { class: 'card' }, h('h2', {}, t('pj.conns'), h('small', {}, t('pj.cx.keysShort'))),
+    connTiles(p), p.parts.map(x => [h('h3', { class: 'pd-sub' }, x.name), connTiles(x)]));
+
+  // parts: one product in several folders or repositories
+  const others = tops.filter(x => x.key !== p.key && !(x.parts || []).length).sort((a, b) => a.name.localeCompare(b.name));
+  const pick = h('select', { 'aria-label': t('pj.addPart') }, h('option', { value: '' }, t('pj.pickProject')), others.map(x => h('option', { value: x.key }, `${x.name} · ${pjKindLine(x)}`)));
+  const parts = parent
+    ? h('section', { class: 'card' }, h('h2', {}, t('pj.parts')),
+      h('p', {}, t('pj.partOfTxt'), ' ', h('a', { href: pjHref(parent.key) }, parent.name), '.'),
+      h('button', { class: 'btn', onclick: async () => { await save(p.key, { partOf: '' }); route(); } }, t('pj.makeOwn')))
+    : h('section', { class: 'card' }, h('h2', {}, t('pj.parts')),
+      h('p', { class: 'note' }, t('pj.partsHint')),
+      p.parts.length ? h('ul', { class: 'pd-parts' }, p.parts.map(x => h('li', {}, pjAv(x, 30),
+        h('a', { class: 'grow', href: pjHref(x.key) }, h('b', {}, x.name), h('span', { class: 'note' }, [pjKindLine(x), x.where.map(w => w.device).join(', ')].filter(Boolean).join(' · '))),
+        h('button', { class: 'btn tiny', onclick: async () => { await save(x.key, { partOf: '' }); route(); } }, t('pj.removePart'))))) : null,
+      others.length ? h('div', { class: 'line mt' }, pick, h('button', { class: 'btn', onclick: async () => { if (!pick.value) return pick.focus(); await save(pick.value, { partOf: p.key }); route(); } }, t('pj.addPart'))) : null,
+      !p.parts.length && others.length ? h('details', { class: 'mt' }, h('summary', { class: 'note' }, t('pj.makePartOf')),
+        h('div', { class: 'line mt' }, (() => {
+          const sel = h('select', { 'aria-label': t('pj.makePartOf') }, h('option', { value: '' }, t('pj.pickProject')), others.map(x => h('option', { value: x.key }, x.name)));
+          return [sel, h('button', { class: 'btn', onclick: async () => { if (!sel.value) return sel.focus(); await save(p.key, { partOf: sel.value }); location.hash = pjHref(sel.value); } }, t('common.save'))];
+        })())) : null);
+
+  // where it is, on which computer
+  const where = h('section', { class: 'card' }, h('h2', {}, t('pj.where')),
+    h('ul', { class: 'pd-where' }, members.flatMap(x => x.where.map(w => {
+      const g = w.git;
+      return h('li', {}, h('div', { class: 'line' }, h('i', { class: 'dot ' + (w.here || w.online ? 'on' : '') }), h('b', {}, w.device), x !== p ? h('span', { class: 'chipx' }, x.name) : null),
+        h('code', { class: 'mono small' }, w.root || '–'),
+        g && g.branch ? h('span', { class: 'note' }, [g.branch, g.dirty ? t('pj.dirty', { n: g.dirty }) : '', g.ahead ? t('pj.ahead', { n: g.ahead }) : '', g.behind ? t('pj.behind', { n: g.behind }) : ''].filter(Boolean).join(' · ')) : null);
+    }))),
+    p.resultsFrom ? h('p', { class: 'note' }, t('pj.fromDevice', { d: p.resultsFrom })) : null);
+
+  // details anyone can change: here, with conductor-project, or on a paired computer
+  const msg = h('span', { role: 'status' });
+  const f = {
+    name: h('input', { type: 'text', value: p.name, id: 'pf-name' }),
+    kind: h('select', { id: 'pf-kind' }, h('option', { value: '' }, '–'), d.kinds.map(k => h('option', { value: k, selected: k === p.kind }, t('pj.kind.' + k)))),
+    stage: h('select', { id: 'pf-stage' }, h('option', { value: '' }, '–'), d.stages.map(k => h('option', { value: k, selected: k === p.stage }, t('pj.stage.' + k)))),
+    platforms: h('input', { type: 'text', value: p.platforms.join(', '), placeholder: 'ios, android, web, steam', id: 'pf-platforms' }),
+    description: h('textarea', { rows: 2, id: 'pf-desc' }, p.description),
+    note: h('textarea', { rows: 3, placeholder: t('pj.f.notePh'), id: 'pf-note' }, p.summary && p.summary.written ? p.summary.text : ''),
+    links: h('textarea', { rows: 2, placeholder: 'App Store | https://apps.apple.com/…', id: 'pf-links' }, p.links.map(l => `${l.label} | ${l.url}`).join('\n')),
+    hidden: h('input', { type: 'checkbox', checked: p.hidden, id: 'pf-hidden' }),
   };
-  const about = h('section', {}, h('div', { class: 'form' },
-    h('label', {}, t('pj.f.name')), name, h('label', {}, t('pj.f.kind')), kind, h('label', {}, t('pj.f.stage')), stage,
-    h('label', {}, t('pj.f.platforms')), platforms, h('label', {}, t('pj.f.desc')), desc, h('label', {}, t('pj.f.note')), note,
-    h('label', {}, t('pj.f.links')), links, h('label', {}, t('pj.f.hidden')), h('label', { class: 'switch' }, hidden, h('span', {}))),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: save }, t('common.save')), msg));
-  // connections
-  const connBox = h('div', { class: 'pj-conns' });
-  const form = h('div', { class: 'pj-cform' });
-  const openForm = (type, conn) => {
-    const def = d.connectors.find(c => c.id === type);
-    if (!def) { form.replaceChildren(); return; }
-    const inputs = {}, cmsg = h('span', { role: 'status' });
-    const label = h('input', { type: 'text', value: conn ? conn.label : def.label, 'aria-label': t('pj.c.label') });
-    form.replaceChildren(h('h3', {}, conn ? t('pj.c.editTitle', { name: conn.label }) : t('pj.c.newTitle', { name: def.label })), h('p', { class: 'note' }, def.help),
-      h('div', { class: 'form' }, h('label', {}, t('pj.c.label')), label, def.fields.map(f => {
-        const v = conn ? conn.fields[f.key] || '' : '';
-        const el = f.multiline ? h('textarea', { rows: f.secret ? 4 : 3, placeholder: f.secret && v ? t('pj.c.keep') : f.placeholder || '', spellcheck: 'false' }, f.secret ? '' : v)
-          : h('input', { type: f.secret ? 'password' : 'text', value: f.secret ? '' : v, placeholder: f.secret && v ? t('pj.c.keep') : f.placeholder || '', autocomplete: 'off', spellcheck: 'false' });
-        inputs[f.key] = { el, f, had: !!v };
-        return [h('label', {}, f.label + (f.optional ? ` (${t('pj.c.optional')})` : '')), el];
-      })),
-      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async e => {
-        const fields = {};
-        for (const [k, { el, f, had }] of Object.entries(inputs)) fields[k] = f.secret && had && !el.value ? '••••' : el.value;
-        e.target.disabled = true; cmsg.className = 'note'; cmsg.textContent = t('pj.c.testing');
-        const r = await post('/api/projects/connection', { key: p.key, id: conn && conn.id, type, label: label.value, fields });
-        e.target.disabled = false;
-        if (!r.ok) { cmsg.className = 'msg-err'; cmsg.textContent = r.error; return; }
-        const res = r.result;
-        cmsg.className = res && res.ok ? 'msg-ok' : 'msg-err';
-        cmsg.textContent = res && res.ok ? t('pj.c.works', { n: (res.metrics || []).length + (res.lines || []).length }) : t('pj.c.savedButFails', { error: res ? res.error : '' });
-        const fresh = (await api('/api/projects')).projects.find(x => x.key === p.key);
-        if (fresh) { p = fresh; drawConns(); }
-      } }, t('pj.c.saveTest')), h('button', { class: 'btn', onclick: () => form.replaceChildren() }, t('common.close')), cmsg));
-    const first = Object.values(inputs)[0];
-    if (first) first.el.focus();
-  };
+  const row = (id, label, el) => [h('label', { for: id }, label), el];
+  const details = h('section', { class: 'card' }, h('h2', {}, t('pj.details')),
+    h('div', { class: 'form vert' }, row('pf-name', t('pj.f.name'), f.name), row('pf-kind', t('pj.f.kind'), f.kind), row('pf-stage', t('pj.f.stage'), f.stage),
+      row('pf-platforms', t('pj.f.platforms'), f.platforms), row('pf-desc', t('pj.f.desc'), f.description), row('pf-note', t('pj.f.note'), f.note), row('pf-links', t('pj.f.links'), f.links),
+      h('label', { class: 'check' }, f.hidden, ' ', t('pj.f.hidden'))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
+      const body = { name: f.name.value, kind: f.kind.value, stage: f.stage.value, platforms: f.platforms.value, description: f.description.value, hidden: f.hidden.checked,
+        links: f.links.value.split('\n').map(l => l.split('|')).filter(x => x.length >= 2).map(([a, ...b]) => ({ label: a.trim(), url: b.join('|').trim() })) };
+      if (f.note.value.trim() !== (p.summary && p.summary.written ? p.summary.text : '')) body.summary = f.note.value.trim();
+      const r = await save(p.key, body);
+      msg.className = r.ok ? 'msg-ok' : 'msg-err'; msg.textContent = r.ok ? t('common.saved') : r.error;
+      if (r.ok) setTimeout(route, 500);
+    } }, t('common.save')), msg),
+    h('p', { class: 'note mono small' }, p.key));
+
+  main.replaceChildren(h('div', { class: 'pd' },
+    pjCrumbs(...(parent ? [[parent.name, pjHref(parent.key)]] : []), [p.name]),
+    head,
+    h('div', { class: 'pd-grid' }, h('div', { class: 'pd-main' }, now, numbers, connections, parts), h('aside', { class: 'pd-side' }, where, details))));
+  if (members.some(x => x.busy.summary || x.busy.refresh)) { const seq = routeSeq; setTimeout(() => { if (seq === routeSeq && main.dataset.view === location.hash && !main.contains(document.activeElement)) route(); }, 5000); }
+}
+
+// ── connect a service: every one as a tile ──
+function pageConnectPick(d, at) {
+  const p = d.projects.find(x => x.key === at.key);
+  if (!p) { main.replaceChildren(h('div', {}, pjCrumbs(), h('div', { class: 'empty' }, t('pj.gone')))); return; }
+  document.title = `${t('pj.cx.title')} · ${p.name} · Conductor`;
+  const has = new Set(p.connections.map(c => c.type));
+  if (/^git:github\.com\//.test(p.key)) has.add('github');
   const groups = [...new Set(d.connectors.map(c => c.group))];
-  const picker = h('select', { 'aria-label': t('pj.c.add'), onchange: e => { openForm(e.target.value); e.target.value = ''; } }, h('option', { value: '' }, t('pj.c.add') + '…'),
-    groups.map(g => h('optgroup', { label: t('pj.g.' + g) }, d.connectors.filter(c => c.group === g).map(c => h('option', { value: c.id }, c.label)))));
-  const drawConns = () => connBox.replaceChildren(
-    p.connections.length ? h('ul', { class: 'pj-clist' }, p.connections.map(c => {
-      const r = p.results[c.id];
-      return h('li', {}, h('i', { class: 'dot ' + (r ? (r.ok ? 'on' : 'off') : '') }), h('b', {}, c.label),
-        h('span', { class: 'note grow' }, r ? (r.ok ? t('pj.c.okAgo', { ago: rel(r.at / 1000) }) : r.error) : t('pj.c.notRun')),
-        h('button', { class: 'btn tiny', onclick: () => openForm(c.type, c) }, t('pj.edit')),
-        h('button', { class: 'btn tiny danger', onclick: async () => { await post('/api/projects/connection/delete', { key: p.key, id: c.id }); p.connections = p.connections.filter(x => x.id !== c.id); drawConns(); } }, t('pj.c.remove')));
-    })) : h('p', { class: 'note' }, /^git:github\.com\//.test(p.key) ? t('pj.c.noneGithub') : t('pj.c.none')),
-    h('div', { class: 'line mt' }, picker));
-  drawConns();
-  openDialog(p.name, h('p', { class: 'note' }, p.key, p.root ? ` · ${p.root}` : ''), h('h3', {}, t('pj.about')), about, h('h3', {}, t('pj.conns')), connBox, form);
-  if (typeof focus === 'string' && focus !== 'new') { const c = p.connections.find(x => x.id === focus); if (c) openForm(c.type, c); }
-  else if (focus === 'new') picker.focus();
+  const body = h('div', { class: 'cx-groups' });
+  let q = '';
+  const draw = () => body.replaceChildren(...groups.map(g => {
+    const list = d.connectors.filter(c => c.group === g && (!q || `${c.label} ${t('pj.cx.d.' + c.id)}`.toLowerCase().includes(q)));
+    return list.length ? h('section', { class: 'cx-group' }, h('h2', {}, t('pj.g.' + g)),
+      h('div', { class: 'cx-grid', style: `--n:${list.length}` }, list.map(c => h('a', { class: 'cx-tile' + (has.has(c.id) ? ' on' : ''), href: pjHref(p.key, 'connect', c.id) },
+        has.has(c.id) ? h('span', { class: 'cx-on' }, '✓ ', t('pj.cx.connected')) : null,
+        logo(c.id, 52), h('b', {}, c.label), h('span', { class: 'note' }, t('pj.cx.d.' + c.id)))))) : null;
+  }).filter(Boolean));
+  const search = h('input', { type: 'search', placeholder: t('pj.cx.search'), 'aria-label': t('pj.cx.search'), oninput: e => { q = e.target.value.toLowerCase(); draw(); } });
+  main.replaceChildren(h('div', {}, pjCrumbs([p.name, pjHref(p.key)], [t('pj.cx.title')]),
+    pageHead(t('pj.cx.title'), t('pj.cx.sub', { name: p.name }), search), body));
+  draw();
+  search.focus();
+}
+
+// ── connect one service (or change a connection) ──
+function pageConnectForm(d, at) {
+  const p = d.projects.find(x => x.key === at.key);
+  const def = d.connectors.find(c => c.id === at.type);
+  if (!p || !def) { main.replaceChildren(h('div', {}, pjCrumbs(), h('div', { class: 'empty' }, t('pj.gone')))); return; }
+  let conn = at.id ? p.connections.find(c => c.id === at.id) : null;
+  document.title = `${def.label} · ${p.name} · Conductor`;
+  const inputs = {}, msg = h('span', { role: 'status' }), result = h('div', { class: 'cx-result' });
+  const label = h('input', { type: 'text', value: conn ? conn.label : def.label, id: 'cx-label' });
+  const fields = def.fields.map(fd => {
+    const v = conn ? conn.fields[fd.key] || '' : '';
+    const id = 'cx-' + fd.key;
+    const el = fd.multiline ? h('textarea', { id, rows: fd.secret ? 5 : 3, placeholder: fd.secret && v ? t('pj.c.keep') : fd.placeholder || '', spellcheck: 'false' }, fd.secret ? '' : v)
+      : h('input', { id, type: fd.secret ? 'password' : 'text', value: fd.secret ? '' : v, placeholder: fd.secret && v ? t('pj.c.keep') : fd.placeholder || '', autocomplete: 'off', spellcheck: 'false' });
+    inputs[fd.key] = { el, fd, had: !!v };
+    return [h('label', { for: id }, fd.label, fd.optional ? h('span', { class: 'note' }, ` (${t('pj.c.optional')})`) : null), el];
+  });
+  const saveBtn = h('button', { class: 'btn primary', onclick: async () => {
+    const vals = {};
+    for (const [k, { el, fd, had }] of Object.entries(inputs)) vals[k] = fd.secret && had && !el.value ? '••••' : el.value;
+    saveBtn.disabled = true; msg.className = 'note'; msg.textContent = t('pj.c.testing'); result.replaceChildren();
+    const r = await post('/api/projects/connection', { key: p.key, id: conn && conn.id, type: def.id, label: label.value, fields: vals });
+    saveBtn.disabled = false;
+    if (!r.ok) { msg.className = 'msg-err'; msg.textContent = r.error; return; }
+    const res = r.result;
+    if (!conn && r.id) { conn = { id: r.id }; history.replaceState(null, '', pjHref(p.key, 'connect', def.id, r.id)); main.dataset.view = location.hash; msg.after(removeBtn()); }
+    msg.className = res && res.ok ? 'msg-ok' : 'msg-err';
+    msg.textContent = res && res.ok ? t('pj.c.works', { n: (res.metrics || []).length + (res.lines || []).length }) : t('pj.c.savedButFails', { error: res ? res.error : '' });
+    if (res && res.ok) result.replaceChildren(h('h3', {}, t('pj.cx.result')), pjMetrics(res.metrics || [], 12), pjLines(res.lines || [], 12), h('a', { class: 'btn mt', href: pjHref(p.key) }, t('pj.cx.backTo', { name: p.name })));
+  } }, t('pj.c.saveTest'));
+  const removeBtn = () => h('button', { class: 'btn danger grow-r', onclick: async () => { await post('/api/projects/connection/delete', { key: p.key, id: conn.id }); location.hash = pjHref(p.key); } }, t('pj.c.remove'));
+  const remove = conn ? removeBtn() : null;
+  main.replaceChildren(h('div', {},
+    pjCrumbs([p.name, pjHref(p.key)], [t('pj.cx.title'), pjHref(p.key, 'connect')], [def.label]),
+    h('div', { class: 'pd-head' }, logo(def.id, 56), h('div', { class: 'grow' }, h('h1', {}, conn ? conn.label || def.label : def.label), h('p', {}, t('pj.cx.d.' + def.id), ' · ', p.name))),
+    h('div', { class: 'pd-grid' },
+      h('div', { class: 'pd-main' }, h('section', { class: 'card' },
+        h('div', { class: 'form vert' }, h('label', { for: 'cx-label' }, t('pj.c.label')), label, fields),
+        h('div', { class: 'actions' }, saveBtn, h('a', { class: 'btn', href: pjHref(p.key) }, t('common.close')), msg, remove), result)),
+      h('aside', { class: 'pd-side' }, h('section', { class: 'card' }, h('h2', {}, t('pj.cx.how')), h('p', { class: 'cx-help' }, def.help), h('p', { class: 'note' }, t('pj.cx.keysStay')))))));
+  const first = Object.values(inputs)[0];
+  if (first && !conn) first.el.focus();
 }
 
 const PAGES = { overview: pageOverview, projects: pageProjects, usage: pageUsage, accounts: pageAccounts, devices: pageDevices, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
@@ -1221,9 +1357,9 @@ async function route() {
   document.querySelectorAll('.nav a[data-page]').forEach(a => { const on = a.dataset.page === page; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const seq = ++routeSeq;
   hideTip();
-  const same = main.dataset.page === page, y = scrollY;
+  const same = main.dataset.view === location.hash, y = scrollY;
   if (!same) { main.replaceChildren(h('div', { class: 'empty' }, t('common.loading'))); scrollTo(0, 0); }
-  main.dataset.page = page;
+  main.dataset.page = page; main.dataset.view = location.hash;
   document.title = `${t('nav.' + page)} · Conductor`;
   try { await fn(); if (same && seq === routeSeq) scrollTo(0, y); } catch (e) { if (seq === routeSeq) main.replaceChildren(h('section', { class: 'card' }, h('h2', {}, t('common.error')), h('pre', { class: 'mono' }, String(e.message || e)))); }
 }
