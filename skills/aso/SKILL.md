@@ -11,7 +11,11 @@ aso snapshot <app> [--no-perf]             # pull everything → data/<app>/<tim
 aso audit <app> [--json]                   # rule findings, severity, metric, lever
 aso report <app> --out reports/<app>.md    # status, baseline, findings, uplift ranges, ads plan
 aso keywords <app> --locale en-US --country us [--store ios|play] [--deep]
-aso rank <app> --country us --keywords "a,b,c"      # public App Store rank, no auth
+aso plan-keywords <app> --locale en-US --country us  # A/B/C/X plan: difficulty, brand gate, golden terms → data/<app>/plans/
+aso ranks <app> --country us [--terms "a,b"]        # record ranks (top 200) → data/<app>/ranks.jsonl
+aso rank <app> --country us --keywords "a,b,c"      # one-off rank via asc, no history
+aso mark <app> "text" [--kind release|change|note]  # dated marker for impact reports
+aso impact <app> --since YYYY-MM-DD                 # value-weighted rank change before/after
 aso pack <app> --locale en-US --words "a,b,c" [--name … --subtitle …]   # 100-char keyword field
 aso ads <app> [--budget N]                 # Google Ads App campaign plan from real spend/CPI/value
 aso brief <app> --out reports/<app>-brief.md        # screenshots / video / events to make
@@ -34,10 +38,16 @@ uses the `asc` keychain profile, a Play service-account JSON, a GA4 token and Go
 3. **Keywords, per language and per country.** For each store locale:
    - `aso keywords <app> --locale L --country C` (Apple) and `--store play`. Popularity is an
      autocomplete-position *proxy*, not search volume; say so. Unmeasured difficulty is neutral.
-   - Drop anything flagged `app_title`, `brand_or_version` or `brand_risk`: competitor names and
-     trademarks are rejected by both stores.
+   - `aso plan-keywords <app> --locale L --country C` (Apple) turns the research into tiers:
+     A = already top 10 or difficulty ≤35, B = difficulty ≤55, C = high value but hard, X = brand
+     or off-topic. Difficulty (1–100) is a calibrated 6-part score from the top-10 results;
+     golden = popularity ≥30, difficulty ≤45, not a brand, relevance ≥0.5.
+   - Drop anything flagged `app_title`, `brand_or_version`, `brand_risk` or `brand`: competitor
+     names and trademarks are rejected by both stores.
    - Judge relevance yourself; the tool's relevance is word overlap only.
-   - `aso rank` the current and the candidate terms to see where the app stands.
+   - `aso ranks <app> --country C --terms "…"` before any change records the baseline; a failed
+     or rate-limited check is stored as `failed`, never as "not ranking". After a change,
+     `aso mark` it and later read `aso impact --since <date>`.
    - Apple: put the top terms in name/subtitle; `aso pack` fills the keyword field (single words,
      no repeats of name/subtitle words, no "game/app/free", ≤100 characters). Use the extra
      localizations each storefront indexes (US: es-MX, pt-BR, fr…; en-GB in TR/DE/FR/ES/MX/BR; en-US
@@ -51,7 +61,9 @@ uses the `asc` keychain profile, a Play service-account JSON, a GA4 token and Go
    (`delegate`), and keep the Turkish/Japanese/etc. text native, not literal.
 5. **Dry-run.** `aso apply <app> proposals/<file>.yaml` shows the diff, validates limits and policy
    words, runs `asc metadata push --dry-run` and a Play edit validation that is discarded. App Store
-   name/subtitle/keywords need an editable version; promotional text does not.
+   name/subtitle/keywords need an editable version; promotional text does not. With `--yes`, the
+   tool first re-reads the live values and refuses if a field it would change was edited since the
+   snapshot (re-snapshot, or `--force`), and afterwards reads them back (`applied` / `partial`).
 6. **Apply only with the user's explicit approval** of that diff: `--yes`. It logs to
    `data/<app>/changes.jsonl`. Never apply on your own initiative, never change prices, IAPs,
    availability or age rating here.
