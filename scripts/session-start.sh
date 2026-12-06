@@ -55,4 +55,5 @@ echo "conductor: you are the orchestrator. The user installed conductor so you h
 echo "$workers"
 command -v agy >/dev/null 2>&1 && echo "Images: \`$here/bin/gen-image \"<prompt>\" <out.png>\` (conductor image skill)."
 echo "Dashboard (usage, cost, tasks, settings, office): $dash"
+echo "Project card: \`$here/bin/conductor-project\` shows this project's card on the dashboard's Projects page. When a project is created, changes stage (idea, dev, test, review, live) or ships, update it, e.g. \`$here/bin/conductor-project set kind=game stage=test platforms=ios,android note=\"<what is going on, in the user's language>\"\`."
 exit 0

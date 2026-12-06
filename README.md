@@ -21,6 +21,10 @@ what each worker did, and how your Claude accounts and computers are doing.
 - **Hands work to other models.** Claude (or Codex) briefs a worker, gets back a short report
   instead of the whole transcript, and checks the result. You save tokens on the expensive model
   and use the subscriptions you already have. [More](#hand-work-to-other-models)
+- **Keeps every project in one view.** Each project on your computers gets a card: what it is,
+  its stage (idea, in development, testing, in review, live), a summary of what is being done in
+  it now in the language you work in, and live numbers from App Store Connect, Google Play,
+  Firebase, Adapty, RevenueCat, Stripe, Sentry, Steam and more. [More](#projects)
 - **Shows every model's cost in one place.** Claude Code sessions, Codex and every delegated
   task, per model, per project, per day. [More](#the-dashboard)
 - **Switches Claude accounts at the limit.** With two or more subscriptions, Claude Code moves to
@@ -127,6 +131,7 @@ in English and Turkish, with light and dark themes.
 
 | Page | What you get |
 |---|---|
+| **Projects** | every project on your computers: stage, a summary of what is going on, numbers from its stores, analytics, revenue and error services (see [Projects](#projects)) |
 | **Overview** | one tile per area (delegated work, workers, the Claude account in use, other computers), marked when something needs you; a timeline of every worker's tasks; today's and this month's cost with budgets; daily cost; account limits; recent tasks; projects; a setup checklist |
 | **Tasks** | running tasks with a live timer, then every delegated task, searchable; open one for the brief, the report and the full log |
 | **Workers** | turn workers on or off, set model and role, model pools, endpoints (add, test, delete), **Re-check** after installing a CLI |
@@ -142,6 +147,52 @@ in English and Turkish, with light and dark themes.
 priced at Anthropic API list rates. They are an *API-equivalent* figure, useful for comparison,
 and not your subscription bill. Each message is counted once, even though Claude Code writes it
 on several transcript lines. Prices are editable under Settings → Pricing.
+
+## Projects
+
+The **Projects** page lists every project Claude Code or Codex has worked in, on this computer and
+on your paired ones; a project on both is one card. Each card shows:
+
+- **What it is and where it stands:** type (app, game, website, service, tool…), platforms and
+  stage: idea, in development, testing, in review, live or paused. Type and platforms are guessed
+  from the folder (Godot, Unity, Flutter, React Native, Xcode, Android, web) until you set them.
+- **What is going on now:** after you work in a project, Claude Haiku reads the latest requests and
+  replies of its sessions and writes two or three sentences, in the language you write in there.
+  A note written by you, Claude or Codex takes its place until the next summary.
+  `CONDUCTOR_PROJECT_SUMMARY=off` turns the automatic summaries off.
+- **Where it lives:** the computers it is on, its branch, uncommitted and unpushed changes, when it
+  was last worked on.
+- **Numbers from its services**, refreshed every 30 minutes:
+
+| Connection | What it shows | What it needs |
+|---|---|---|
+| GitHub | open issues and PRs, stars, CI, latest release | nothing: the `gh` CLI, for any project with a GitHub remote |
+| App Store Connect | review state of the latest versions, rating, latest review, downloads and proceeds of the last 7 days | an API key (.p8), issuer and key id, app id; vendor number for sales |
+| Google Play | each track's release and rollout, rating and latest review | a service account with access in Play Console, package name |
+| Firebase / Google Analytics | active and new users (28 days), today, right now | a service account with access to the GA4 property |
+| Adapty | revenue, MRR, active subscriptions and trials, installs (30 days) | the secret API key |
+| RevenueCat | the overview metrics (MRR, revenue, active subscriptions…) | a v2 secret key, project id |
+| Stripe | revenue and payments (30 days) | a restricted read key |
+| Sentry | unresolved issues, issues seen today, the top one | an auth token, organization, project |
+| Vercel | state of the production and latest deployments | a token, project id |
+| Steam | players right now, reviews or recommendations, release date | the app id |
+| itch.io | views, downloads, purchases | an API key |
+| Any JSON API | the fields you pick from any JSON endpoint | URL, optional header |
+| Command | whatever a script in the project prints | a command; Claude can write the script |
+
+Keys stay in `~/.config/conductor/integrations.json` (mode 600) on the computer you entered them
+on, and never reach the browser. Paired computers exchange the cards and the latest numbers, not
+the keys, so both show the same thing.
+
+Claude Code and Codex keep the cards current with `conductor-project` (the session-start message
+tells them how):
+
+```bash
+conductor-project                                   # this folder's card
+conductor-project set kind=game stage=test platforms=ios,android \
+  note="TestFlight build 1.3 is out; waiting for feedback before the store submission"
+conductor-project list
+```
 
 ## Several Claude accounts
 
@@ -391,6 +442,7 @@ A running dashboard notices a newer installed version by itself within a minute.
 | `conductor-panel [open\|start\|stop\|restart\|status]` | control the dashboard |
 | `conductor-panel office [start\|stop\|status]` | control Pixel Agents on port 4748 |
 | `claude-account add\|login\|list\|status\|use\|remove [name]` | rotate between Claude accounts when one hits its limit (see below) |
+| `conductor-project [set key=value… \| list]` | the dashboard card of the project in this folder (see [Projects](#projects)) |
 | `claude-account connectors` | the other accounts' connectors and Chrome browser this session reaches (account bridge) |
 
 The plugin puts these commands on Claude's PATH. To use them in your own shell, link them, for
@@ -402,8 +454,10 @@ Everything can be set from the dashboard. These are the underlying files:
 
 | Path | Contents |
 |---|---|
-| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS`, `CONDUCTOR_REMOTE` (off, read, full) |
+| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS`, `CONDUCTOR_REMOTE` (off, read, full), `CONDUCTOR_PROJECT_SUMMARY` (auto, off) |
 | `~/.config/conductor/workers.json` | per-worker `enabled` / `model` / `goodAt` / `pool` (`[{ model, weight }]`), plus `custom` CLI definitions |
+| `~/.config/conductor/projects.json` | project cards (type, stage, platforms, notes); shared with paired computers |
+| `~/.config/conductor/integrations.json` | project connections with their keys (mode 600; stays on this computer) |
 | `~/.config/conductor/endpoints.json` | OpenAI-compatible endpoints with their secrets (mode 600); a 0.2 `local.env` is migrated automatically |
 | `~/.config/conductor/pricing.json` | price overrides per model |
 | `~/.claude/conductor/` | `logs/`, `runs.jsonl` (one record per task), `usage-index.json`, server logs, `sync/` (this computer's sync key, paired computers, progress; mode 600) |
@@ -477,3 +531,11 @@ taşınır. Uçtan uca şifreli (X25519 + AES-256-GCM).
 okur, komut çalıştırır ya da oradaki Claude Code'a görev verir; iki yönde de çalışır. İzni işin
 yapılacağı bilgisayar verir: **Cihazlar** → *Eşleşmiş bilgisayarlar burada ne yapabilir* (Kapalı
 varsayılan, Okuma, Tam). Kimlik bilgileri hiçbir seviyede okunamaz; her çağrı kaydedilir.
+
+**Projeler:** Projeler sayfası iki bilgisayardaki tüm projeleri tek kartta toplar: türü (uygulama,
+oyun, site…), aşaması (fikir, geliştirmede, testte, incelemede, yayında), son oturumlardan senin
+dilinde yazılmış "şu an ne yapılıyor" özeti ve bağlı servislerden canlı rakamlar: App Store
+Connect (inceleme durumu, puan, indirme, gelir), Google Play (sürümler, puan), Firebase / Google
+Analytics (kullanıcılar), Adapty, RevenueCat, Stripe (gelir), Sentry (hatalar), Vercel, Steam,
+itch.io, GitHub ve her JSON API ya da komut. Anahtarlar girildikleri bilgisayarda kalır (mode 600).
+Claude ve Codex kartları `conductor-project set stage=test note="…"` ile güncel tutar.

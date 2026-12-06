@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# conductor-project — the dashboard's card for the project in this folder; see `conductor-project --help`. Implementation: lib/projectcli.js
+here="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$0")")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo "conductor-project: Node.js 18+ is required" >&2; exit 3; }
+exec node "$here/lib/projectcli.js" "$@"

@@ -681,7 +681,7 @@ async function pageOffice() {
   if (st.installed && !st.running) act('start'); // opening the page is the "click to run"
 }
 
-// ───────────── Claude accounts (lib/accounts.js) and the account bridge (lib/connectors.js) ─────────────
+// ───────────── Claude accounts (lib/accounts.js) and the account bridge (lib/integrations.js) ─────────────
 const whenMs = ms => {
   if (!ms) return '–';
   const d = new Date(ms), today = new Date().toDateString() === d.toDateString();
@@ -1063,7 +1063,156 @@ async function pageDevices() {
 }
 
 // ───────────────────────── router & chrome ─────────────────────────
-const PAGES = { overview: pageOverview, usage: pageUsage, accounts: pageAccounts, devices: pageDevices, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
+// ───────────── projects: every project on the user's computers ─────────────
+// One card per project: what it is and where it stands (set here, or by Claude/Codex with
+// conductor-project), where it lives, what is being done in it now, and the numbers of the
+// services it is connected to (lib/integrations.js).
+const pfName = x => { const v = t('pj.pf.' + x); return v === 'pj.pf.' + x ? x : v; };
+const STAGE_TONE = { live: 'good', review: 'warn', test: 'warn', dev: 'on', idea: 'plain', paused: 'plain' };
+const KIND_COLOR = { app: 'var(--s1)', game: 'var(--s2)', web: 'var(--s3)', api: 'var(--s7)', tool: 'var(--s4)', library: 'var(--s5)', other: 'var(--sx)' };
+let pfState = { stage: 'all', q: '', data: null };
+async function pageProjects() {
+  const seq = routeSeq;
+  const d = await api('/api/projects');
+  if (seq !== routeSeq) return;
+  pfState.data = d;
+  const all = d.projects;
+  const shown = () => all.filter(p => (pfState.stage === 'hidden' ? p.hidden : !p.hidden) && (pfState.stage === 'all' || pfState.stage === 'hidden' || p.stage === pfState.stage)
+    && (!pfState.q || `${p.name} ${p.key} ${p.kind} ${p.platforms.join(' ')}`.toLowerCase().includes(pfState.q.toLowerCase())));
+  const count = st => all.filter(p => !p.hidden && (st === 'all' || p.stage === st)).length;
+  const stages = [['all', t('pj.all')], ...d.stages.map(s => [s, t('pj.stage.' + s)]), ['hidden', t('pj.hiddenTab')]].filter(([s]) => s === 'all' || (s === 'hidden' ? all.some(p => p.hidden) : count(s) > 0));
+  const grid = h('div', { class: 'pgrid' });
+  const draw = () => {
+    const list = shown();
+    grid.replaceChildren(...(list.length ? list.map(projectCard) : [h('div', { class: 'empty' }, all.length ? t('pj.noMatch') : t('pj.none'))]));
+  };
+  const search = h('input', { type: 'search', placeholder: t('pj.search'), value: pfState.q, 'aria-label': t('pj.search'), oninput: e => { pfState.q = e.target.value; draw(); } });
+  main.replaceChildren(h('div', {},
+    pageHead(t('pj.title'), t('pj.sub'), search,
+      d.sync ? h('button', { class: 'btn', title: t('pj.fromPeersTip'), onclick: async e => { e.target.disabled = true; await post('/api/projects/sync'); route(); } }, t('pj.fromPeers')) : null),
+    h('div', { class: 'pj-tabs' }, seg(stages.map(([s, l]) => [s, s === 'hidden' ? l : `${l} ${count(s)}`]), pfState.stage, v => { pfState.stage = v; route(); })),
+    grid,
+    h('p', { class: 'note mt' }, t('pj.cli'), ' ', h('code', { class: 'mono' }, 'conductor-project set stage=test kind=game'), ' · ', d.summaryMode === 'auto' ? t('pj.autoSummary') : t('pj.manualSummary'))));
+  draw();
+  // the numbers and summaries fill in as they arrive
+  if (all.some(p => p.busy.summary || p.busy.refresh)) setTimeout(() => { if (main.dataset.page === 'projects' && seq === routeSeq && !dlg.open && !editing()) route(); }, 5000);
+}
+function projectCard(p) {
+  const metrics = [], lines = [], errs = [];
+  for (const [id, r] of Object.entries(p.results || {})) {
+    const conn = p.connections.find(c => c.id === id), name = conn ? conn.label : r.type === 'github' ? 'GitHub' : r.type;
+    if (!r.ok) { errs.push({ name, error: r.error, id }); continue; }
+    for (const m of r.metrics || []) metrics.push({ ...m, from: name });
+    for (const l of r.lines || []) lines.push({ ...l, from: name });
+  }
+  const here = p.where.find(w => w.here), g = (here && here.git) || p.git;
+  const stage = p.stage ? h('span', { class: 'badge ' + (STAGE_TONE[p.stage] || 'plain') }, t('pj.stage.' + p.stage)) : h('button', { class: 'badge plain dashed', onclick: () => editProject(p) }, t('pj.setStage'));
+  const sum = p.summary;
+  const summaryEl = p.busy.summary && !sum ? h('p', { class: 'pj-sum note' }, t('pj.summarizing'))
+    : sum ? h('div', { class: 'pj-sum' }, h('p', { title: t('pj.more'), onclick: e => e.currentTarget.classList.toggle('open') }, sum.text), h('span', { class: 'note' }, sum.written ? t('pj.noteBy', { by: sum.by, ago: rel(sum.at / 1000) }) : t('pj.summaryAgo', { ago: rel(sum.at / 1000) }), p.dirs.length ? [' · ', h('button', { class: 'linkbtn', onclick: e => summarize(p, e.target) }, p.busy.summary ? t('pj.summarizing') : t('pj.resummarize'))] : null))
+      : p.sessions.length ? h('ul', { class: 'pj-sess' }, p.sessions.slice(0, 3).map(s => h('li', {}, s.title || '–', h('span', { class: 'note' }, ` · ${s.device}, ${rel(s.at / 1000)}`))))
+        : p.dirs.length ? h('p', { class: 'pj-sum note' }, h('button', { class: 'linkbtn', onclick: e => summarize(p, e.target) }, t('pj.summarize'))) : null;
+  return h('article', { class: 'card pcard' + (p.hidden ? ' dim' : '') },
+    h('div', { class: 'pj-top' },
+      h('span', { class: 'av', style: `background:${KIND_COLOR[p.kind] || 'var(--sx)'}`, 'aria-hidden': 'true' }, (p.name || '?')[0].toUpperCase()),
+      h('div', { class: 'grow' }, h('h3', {}, p.name), h('span', { class: 'note' }, [p.kind ? t('pj.kind.' + p.kind) : t('pj.kindUnknown'), p.platforms.length ? p.platforms.map(pfName).join(', ') : ''].filter(Boolean).join(' · '))),
+      stage, h('button', { class: 'btn tiny', onclick: () => editProject(p) }, t('pj.edit'))),
+    p.description ? h('p', { class: 'pj-desc' }, p.description) : null,
+    h('div', { class: 'pj-where' }, p.where.map(w => h('span', { class: 'chipx', title: w.root }, h('i', { class: 'dot ' + (w.here || w.online ? 'on' : '') }), w.device)),
+      g && g.branch ? h('span', { class: 'note' }, `${g.branch}${g.dirty ? ' · ' + t('pj.dirty', { n: g.dirty }) : ''}${g.ahead ? ' · ' + t('pj.ahead', { n: g.ahead }) : ''}`) : null,
+      p.last ? h('span', { class: 'note grow-r' }, t('pj.active', { ago: rel(p.last / 1000) })) : null),
+    summaryEl,
+    metrics.length ? h('div', { class: 'pj-metrics' }, metrics.slice(0, 8).map(m => h('div', { class: 'pj-m' + (m.tone ? ' ' + m.tone : ''), title: m.from }, h('span', { class: 'l' }, m.label), h('b', {}, m.value), m.sub ? h('span', { class: 'note' }, m.sub) : null))) : null,
+    lines.length ? h('ul', { class: 'pj-lines' }, lines.slice(0, 6).map(l => h('li', {}, h('i', { class: 'dot ' + (l.tone === 'good' ? 'on' : l.tone === 'bad' ? 'off' : l.tone === 'warn' ? 'warn' : '') }), h('b', {}, l.label), ' ', l.text))) : null,
+    errs.map(e => h('p', { class: 'msg-err small' }, `${e.name}: ${e.error} `, p.connections.some(c => c.id === e.id) ? h('button', { class: 'linkbtn', onclick: () => editProject(p, e.id) }, t('pj.fix')) : null)),
+    h('div', { class: 'pj-foot' },
+      p.connections.map(c => h('span', { class: 'chipx' }, h('i', { class: 'dot ' + (p.results[c.id] ? (p.results[c.id].ok ? 'on' : 'off') : '') }), c.label)),
+      p.resultsFrom ? h('span', { class: 'note' }, t('pj.fromDevice', { d: p.resultsFrom })) : null,
+      h('button', { class: 'btn tiny', onclick: () => editProject(p, 'new') }, t('pj.connect')),
+      (p.connections.length || /^git:github\.com\//.test(p.key)) ? h('button', { class: 'btn tiny grow-r', disabled: p.busy.refresh, onclick: async e => { e.target.disabled = true; e.target.textContent = t('pj.refreshing'); await post('/api/projects/refresh', { key: p.key }); route(); } }, p.busy.refresh ? t('pj.refreshing') : t('pj.refresh')) : null));
+}
+async function summarize(p, btn) {
+  btn.disabled = true; btn.textContent = t('pj.summarizing');
+  const r = await post('/api/projects/summary', { key: p.key });
+  if (!r.ok) { btn.textContent = r.error; return; }
+  route();
+}
+// The editor: what the project is, and its connections.
+function editProject(p, focus) {
+  const d = pfState.data, msg = h('span', { role: 'status' });
+  const say = (ok, text) => { msg.className = ok ? 'msg-ok' : 'msg-err'; msg.textContent = text; };
+  const name = h('input', { type: 'text', value: p.name, 'aria-label': t('pj.f.name') });
+  const kind = h('select', { 'aria-label': t('pj.f.kind') }, h('option', { value: '' }, '–'), d.kinds.map(k => h('option', { value: k, selected: k === p.kind }, t('pj.kind.' + k))));
+  const stage = h('select', { 'aria-label': t('pj.f.stage') }, h('option', { value: '' }, '–'), d.stages.map(k => h('option', { value: k, selected: k === p.stage }, t('pj.stage.' + k))));
+  const platforms = h('input', { type: 'text', value: p.platforms.join(', '), placeholder: 'ios, android, web, steam', 'aria-label': t('pj.f.platforms') });
+  const desc = h('textarea', { rows: 2, 'aria-label': t('pj.f.desc') }, p.description);
+  const links = h('textarea', { rows: 2, placeholder: 'App Store | https://apps.apple.com/…', 'aria-label': t('pj.f.links') }, p.links.map(l => `${l.label} | ${l.url}`).join('\n'));
+  const note = h('textarea', { rows: 3, placeholder: t('pj.f.notePh'), 'aria-label': t('pj.f.note') }, p.summary && p.summary.written ? p.summary.text : '');
+  const hidden = h('input', { type: 'checkbox', checked: p.hidden });
+  const save = async () => {
+    const body = { key: p.key, name: name.value, kind: kind.value, stage: stage.value, platforms: platforms.value, description: desc.value, hidden: hidden.checked,
+      links: links.value.split('\n').map(l => l.split('|')).filter(x => x.length >= 2).map(([a, ...b]) => ({ label: a.trim(), url: b.join('|').trim() })) };
+    if (note.value.trim() !== (p.summary && p.summary.written ? p.summary.text : '')) body.summary = note.value.trim();
+    const r = await post('/api/projects/save', body);
+    say(r.ok, r.ok ? t('common.saved') : r.error);
+    if (r.ok) setTimeout(() => { dlg.close(); route(); }, 400);
+  };
+  const about = h('section', {}, h('div', { class: 'form' },
+    h('label', {}, t('pj.f.name')), name, h('label', {}, t('pj.f.kind')), kind, h('label', {}, t('pj.f.stage')), stage,
+    h('label', {}, t('pj.f.platforms')), platforms, h('label', {}, t('pj.f.desc')), desc, h('label', {}, t('pj.f.note')), note,
+    h('label', {}, t('pj.f.links')), links, h('label', {}, t('pj.f.hidden')), h('label', { class: 'switch' }, hidden, h('span', {}))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: save }, t('common.save')), msg));
+  // connections
+  const connBox = h('div', { class: 'pj-conns' });
+  const form = h('div', { class: 'pj-cform' });
+  const openForm = (type, conn) => {
+    const def = d.connectors.find(c => c.id === type);
+    if (!def) { form.replaceChildren(); return; }
+    const inputs = {}, cmsg = h('span', { role: 'status' });
+    const label = h('input', { type: 'text', value: conn ? conn.label : def.label, 'aria-label': t('pj.c.label') });
+    form.replaceChildren(h('h3', {}, conn ? t('pj.c.editTitle', { name: conn.label }) : t('pj.c.newTitle', { name: def.label })), h('p', { class: 'note' }, def.help),
+      h('div', { class: 'form' }, h('label', {}, t('pj.c.label')), label, def.fields.map(f => {
+        const v = conn ? conn.fields[f.key] || '' : '';
+        const el = f.multiline ? h('textarea', { rows: f.secret ? 4 : 3, placeholder: f.secret && v ? t('pj.c.keep') : f.placeholder || '', spellcheck: 'false' }, f.secret ? '' : v)
+          : h('input', { type: f.secret ? 'password' : 'text', value: f.secret ? '' : v, placeholder: f.secret && v ? t('pj.c.keep') : f.placeholder || '', autocomplete: 'off', spellcheck: 'false' });
+        inputs[f.key] = { el, f, had: !!v };
+        return [h('label', {}, f.label + (f.optional ? ` (${t('pj.c.optional')})` : '')), el];
+      })),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async e => {
+        const fields = {};
+        for (const [k, { el, f, had }] of Object.entries(inputs)) fields[k] = f.secret && had && !el.value ? '••••' : el.value;
+        e.target.disabled = true; cmsg.className = 'note'; cmsg.textContent = t('pj.c.testing');
+        const r = await post('/api/projects/connection', { key: p.key, id: conn && conn.id, type, label: label.value, fields });
+        e.target.disabled = false;
+        if (!r.ok) { cmsg.className = 'msg-err'; cmsg.textContent = r.error; return; }
+        const res = r.result;
+        cmsg.className = res && res.ok ? 'msg-ok' : 'msg-err';
+        cmsg.textContent = res && res.ok ? t('pj.c.works', { n: (res.metrics || []).length + (res.lines || []).length }) : t('pj.c.savedButFails', { error: res ? res.error : '' });
+        const fresh = (await api('/api/projects')).projects.find(x => x.key === p.key);
+        if (fresh) { p = fresh; drawConns(); }
+      } }, t('pj.c.saveTest')), h('button', { class: 'btn', onclick: () => form.replaceChildren() }, t('common.close')), cmsg));
+    const first = Object.values(inputs)[0];
+    if (first) first.el.focus();
+  };
+  const groups = [...new Set(d.connectors.map(c => c.group))];
+  const picker = h('select', { 'aria-label': t('pj.c.add'), onchange: e => { openForm(e.target.value); e.target.value = ''; } }, h('option', { value: '' }, t('pj.c.add') + '…'),
+    groups.map(g => h('optgroup', { label: t('pj.g.' + g) }, d.connectors.filter(c => c.group === g).map(c => h('option', { value: c.id }, c.label)))));
+  const drawConns = () => connBox.replaceChildren(
+    p.connections.length ? h('ul', { class: 'pj-clist' }, p.connections.map(c => {
+      const r = p.results[c.id];
+      return h('li', {}, h('i', { class: 'dot ' + (r ? (r.ok ? 'on' : 'off') : '') }), h('b', {}, c.label),
+        h('span', { class: 'note grow' }, r ? (r.ok ? t('pj.c.okAgo', { ago: rel(r.at / 1000) }) : r.error) : t('pj.c.notRun')),
+        h('button', { class: 'btn tiny', onclick: () => openForm(c.type, c) }, t('pj.edit')),
+        h('button', { class: 'btn tiny danger', onclick: async () => { await post('/api/projects/connection/delete', { key: p.key, id: c.id }); p.connections = p.connections.filter(x => x.id !== c.id); drawConns(); } }, t('pj.c.remove')));
+    })) : h('p', { class: 'note' }, /^git:github\.com\//.test(p.key) ? t('pj.c.noneGithub') : t('pj.c.none')),
+    h('div', { class: 'line mt' }, picker));
+  drawConns();
+  openDialog(p.name, h('p', { class: 'note' }, p.key, p.root ? ` · ${p.root}` : ''), h('h3', {}, t('pj.about')), about, h('h3', {}, t('pj.conns')), connBox, form);
+  if (typeof focus === 'string' && focus !== 'new') { const c = p.connections.find(x => x.id === focus); if (c) openForm(c.type, c); }
+  else if (focus === 'new') picker.focus();
+}
+
+const PAGES = { overview: pageOverview, projects: pageProjects, usage: pageUsage, accounts: pageAccounts, devices: pageDevices, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
 let routeSeq = 0;
 async function route() {
   let page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'overview';

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.17.0
+
+### Added
+
+- **Projects page.** Every project on your computers, one card each, a project on two computers
+  being one card.
+  - **What it is and where it stands:** type, platforms, and a stage: idea, in development,
+    testing, in review, live or paused. Type and platforms are guessed from the folder.
+  - **What is going on now:** a two or three sentence summary of the latest sessions, written by
+    Claude Haiku in the language you work in (`CONDUCTOR_PROJECT_SUMMARY=off` to stop it), or a
+    note from you, Claude or Codex.
+  - **Where it lives:** computers, branch, uncommitted and unpushed changes, last activity.
+  - **Numbers from its services:** GitHub (automatic), App Store Connect, Google Play, Firebase /
+    Google Analytics, Adapty, RevenueCat, Stripe, Sentry, Vercel, Steam, itch.io, any JSON API
+    and a command of your own. Keys stay on the computer they were entered on (mode 600) and never
+    reach the browser.
+  - **Shared between paired computers:** the cards and the latest numbers, not the keys.
+- **`conductor-project`:** Claude Code and Codex read and update the card of the project they work
+  in (`conductor-project set stage=test note="…"`); the session-start message tells them when.
+
 ## 0.16.0
 
 ### Changed

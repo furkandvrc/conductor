@@ -20,6 +20,8 @@ const { listModels } = require('./lib/local');
 const S = require('../lib/settings');
 const ACC = require('../lib/accounts');
 const SYNC = require('../lib/sync');
+const PF = require('../lib/projects');
+const CN = require('../lib/integrations');
 const { createRemoteHost } = require('../lib/remotehost');
 const accounts = () => ACC.createManager({ env: { ...S.general(), ...process.env } });
 
@@ -271,6 +273,44 @@ const remoteHost = createRemoteHost({
   dashboard: () => ({ version: VERSION, port: PORT, pid: process.pid, log: path.join(STATE, 'dashboard.log') }),
   onAction: r => ACC.notify(`${r.peer} ${r.op === 'r_claude' ? 'gave Claude Code a task' : r.op === 'r_write' ? 'wrote a file' : 'ran a command'} here: ${r.what}`),
 });
+// ───────────── the user's projects across their computers (lib/projects.js) ─────────────
+const portfolio = PF.createPortfolio({ home: HOME, configDir: CONF, stateDir: STATE, projectsDir: PROJECTS, deviceName: () => (sync ? sync.name : SYNC.defaultName()) });
+let idleSync = null; // the catalog of this computer's projects, also when sync is off (nothing is opened)
+const localCatalog = () => (sync || (idleSync = idleSync || SYNC.createSync({ projectsDir: PROJECTS, stateDir: STATE, discovery: false }))).catalog();
+const summaryMode = () => ({ ...S.general(), ...process.env }).CONDUCTOR_PROJECT_SUMMARY || 'auto';
+let pfBusy = { summaries: new Set(), refresh: new Set() };
+async function projectList() {
+  const [local, st] = await Promise.all([localCatalog().catch(() => []), sync ? sync.status().catch(() => null) : null]);
+  const list = await portfolio.list({ local, peers: st ? st.peers : [] });
+  const now = Date.now();
+  // numbers older than 30 minutes are fetched again in the background, a few projects at a time
+  for (const p of list.filter(p => (p.connections.length || /^git:github\.com\//.test(p.key)) && now - p.last < 90 * 86400e3)) {
+    const ages = Object.values(p.results).map(r => r.at);
+    const stale = !ages.length || now - Math.min(...ages) > 30 * 60e3 || p.connections.some(c => !p.results[c.id]);
+    if (!stale || pfBusy.refresh.has(p.key) || pfBusy.refresh.size >= 4) continue;
+    pfBusy.refresh.add(p.key);
+    portfolio.refresh(p.key, { root: p.root }).catch(() => {}).finally(() => pfBusy.refresh.delete(p.key));
+  }
+  // summaries of projects worked on since their last one (at most two at a time, each at most every 2 hours)
+  if (summaryMode() === 'auto') {
+    for (const p of list.filter(p => p.dirs.length && p.last > now - 14 * 86400e3)) {
+      const s = p.summary;
+      if (s && (s.at > p.last - 60e3 || now - s.at < 2 * 3600e3)) continue;
+      if (pfBusy.summaries.has(p.key) || pfBusy.summaries.size >= 2) continue;
+      pfBusy.summaries.add(p.key);
+      portfolio.summarize(p.key, p.dirs).catch(e => console.log(`conductor: summary of ${p.label}: ${e.message}`)).finally(() => pfBusy.summaries.delete(p.key));
+    }
+  }
+  return list.map(p => ({ ...p, busy: { summary: pfBusy.summaries.has(p.key), refresh: pfBusy.refresh.has(p.key) } }));
+}
+const findProject = async key => { const p = (await projectList()).find(x => x.key === key); if (!p) throw new Error('no such project'); return p; };
+const pfCall = fn => async b => { try { return [200, { ok: true, ...((await fn(b || {})) || {}) }]; } catch (e) { return [400, { ok: false, error: String(e.message || e) }]; } };
+// paired computers' projects: what they know is merged in every two minutes
+setInterval(async () => {
+  if (!sync) return;
+  try { for (const [name, snap] of Object.entries(await sync.portfolios())) portfolio.merge(name, snap); } catch {}
+}, 120e3).unref();
+
 async function syncApply() {
   const c = syncConf(), sig = JSON.stringify(c);
   if (sig === syncSig) return;
@@ -279,7 +319,7 @@ async function syncApply() {
   syncError = '';
   if (!c.on) return;
   const s = SYNC.createSync({
-    projectsDir: PROJECTS, stateDir: STATE, name: c.name, port: c.port, days: c.days, log: m => console.log(m), remote: remoteHost,
+    projectsDir: PROJECTS, stateDir: STATE, name: c.name, port: c.port, days: c.days, log: m => console.log(m), remote: remoteHost, portfolio: async () => portfolio.snapshot(),
     onPairRequest: r => ACC.notify(`${r.name} wants to pair for session sync (code ${r.code}). Accept it on the dashboard's Devices page if ${r.name} shows the same code.`),
   });
   try { await s.start(); sync = s; } catch (e) { syncError = e.code === 'EADDRINUSE' ? `port ${c.port} is in use` : String(e.message || e); await s.stop().catch(() => {}); }
@@ -310,6 +350,18 @@ function readBody(req) {
 }
 
 const POST = {
+  '/api/projects/save': pfCall(async b => ({ project: portfolio.setMeta(String(b.key || ''), b) })),
+  '/api/projects/summary': pfCall(async b => { const p = await findProject(String(b.key || '')); pfBusy.summaries.add(p.key); try { return { summary: await portfolio.summarize(p.key, p.dirs) }; } finally { pfBusy.summaries.delete(p.key); } }),
+  '/api/projects/refresh': pfCall(async b => { const p = await findProject(String(b.key || '')); return { results: await portfolio.refresh(p.key, { root: p.root }) }; }),
+  '/api/projects/connection': pfCall(async b => {
+    const key = String(b.key || ''), r = portfolio.saveConnection(key, b);
+    if (r.errors) throw new Error(r.errors.join('; '));
+    const p = await findProject(key);
+    const results = await portfolio.refresh(key, { root: p.root });
+    return { id: r.id, result: results[r.id] };
+  }),
+  '/api/projects/connection/delete': pfCall(async b => { portfolio.deleteConnection(String(b.key || ''), String(b.id || '')); }),
+  '/api/projects/sync': pfCall(async () => { if (sync) for (const [name, snap] of Object.entries(await sync.portfolios())) portfolio.merge(name, snap); }),
   '/api/settings': async b => {
     const errors = saveSettings(b);
     if (b && b.conductor && Object.keys(b.conductor).some(k => /^CONDUCTOR_ACCOUNT_(CONNECTORS|CHROME)$/.test(k))) bridgeState.at = 0; // the Accounts page shows the new state
@@ -424,6 +476,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/modelorder') return json(res, 200, { order: models.order() });
     if (p === '/api/sync') return json(res, 200, await syncStatus());
+    if (p === '/api/projects') return json(res, 200, { projects: await projectList(), connectors: CN.catalog(), kinds: PF.KINDS, stages: PF.STAGES, device: sync ? sync.name : SYNC.defaultName(), summaryMode: summaryMode(), sync: !!sync });
     if (p === '/api/bridge') return json(res, 200, await bridgeStatus(url.searchParams.get('refresh') === '1'));
     if (p === '/api/runs') {
       const runs = readRuns();
