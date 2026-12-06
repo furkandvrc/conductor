@@ -529,7 +529,16 @@ async function pageWorkers() {
   const byModel = {};
   for (const r of runs.filter(r => r.t >= since)) { const k = r.worker + '|' + r.model; const o = byModel[k] || (byModel[k] = { worker: r.worker, model: r.model, runs: 0, ok: 0, secs: 0 }); o.runs++; o.ok += r.rc === 0 ? 1 : 0; o.secs += r.secs || 0; }
   main.replaceChildren(h('div', {},
-    pageHead(t('wk.title'), t('wk.sub')),
+    pageHead(t('wk.title'), t('wk.sub'), (() => {
+      const msg = h('span', { class: 'note', role: 'status' });
+      // After installing a CLI: look again now instead of waiting for the next minute.
+      const b = h('button', { class: 'btn', title: t('wk.recheckTip'), onclick: async () => {
+        b.disabled = true; msg.textContent = t('st.testing');
+        const r = await post('/api/workers/recheck');
+        if (r.ok) { setWorkers(r.workers); route(); } else { b.disabled = false; msg.textContent = r.error || 'error'; }
+      } }, t('wk.recheck'));
+      return h('span', { class: 'actions' }, msg, b);
+    })()),
     h('div', { class: 'grid g2' }, sorted.map(card), h('section', { class: 'card wcard add' }, h('h2', {}, t('ep.add'), h('small', {}, t('ep.addSub'))), endpointForm(null, () => route()))),
     h('div', { class: 'grid mt' }, card2(t('wk.daily'), t('wk.dailySub'), h('div', { class: 'chart', id: 'cRuns' }))),
     h('div', { class: 'grid mt' }, card2(t('wk.modelUse'), t('common.days', { n: 30 }), table([
@@ -861,6 +870,14 @@ async function pageSettings() {
   const pathLabel = { state: t('path.state'), config: t('path.config'), projects: t('path.projects'), plugin: t('path.plugin') };
   const sys = h('div', { class: 'tw' }, h('table', {}, h('tbody', {}, Object.entries(set.paths).map(([k, v]) => h('tr', {}, h('td', {}, pathLabel[k] || k), h('td', { class: 'mono' }, v))))));
   const idxLine = h('span', { class: 'note' });
+  // Update Conductor from here: the same commands as in a terminal, then the dashboard moves to the new version.
+  const updOut = h('pre', { class: 'out', hidden: true });
+  const updBtn = h('button', { class: 'btn primary', onclick: async () => {
+    updBtn.disabled = true; updOut.hidden = false; updOut.textContent = t('st.updating');
+    const r = await post('/api/update');
+    updOut.textContent = (r.out || '') + '\n' + (r.ok ? (r.next ? t('st.updated', { v: r.next }) : t('st.upToDate', { v: r.version })) : (r.error || 'error'));
+    if (r.ok && r.next) { const want = r.next; const tick = setInterval(async () => { try { const s = await api('/api/settings'); if (s.version === want) { clearInterval(tick); location.reload(); } } catch {} }, 2000); } else updBtn.disabled = false;
+  } }, t('st.update'));
   api('/api/usage?days=1').then(u => { idxLine.textContent = u.indexing.running ? t('idx.running', u.indexing) : t('st.lastScan', { ago: u.indexing.lastScan ? rel(u.indexing.lastScan / 1000) : '–', n: u.indexing.total }); }).catch(() => {});
 
   main.replaceChildren(h('div', {},
@@ -874,7 +891,7 @@ async function pageSettings() {
       h('div', { class: 'actions' }, newModel, h('button', { class: 'btn primary', onclick: savePricing }, t('st.savePricing')),
         h('button', { class: 'btn', onclick: async () => { const r = await save({ pricing: {} }, pMsg); if (r.ok) setTimeout(route, 600); } }, t('st.reset')), pMsg))),
     h('div', { class: 'grid mt' }, card2(t('st.system'), t('st.version', { v: set.version }), sys, h('div', { class: 'actions' }, idxLine,
-      h('button', { class: 'btn', onclick: async () => { await post('/api/rescan'); idxLine.textContent = t('st.rescanStarted'); } }, t('st.rescan'))))),
+      h('button', { class: 'btn', onclick: async () => { await post('/api/rescan'); idxLine.textContent = t('st.rescanStarted'); } }, t('st.rescan')), updBtn), updOut)),
   ));
 }
 

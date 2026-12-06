@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.15.1
+
+### Added
+
+- **Update Conductor from the dashboard.** Settings → System → **Update Conductor** runs Claude Code's
+  plugin update (and Codex's, when it has the plugin), then restarts the dashboard on the new
+  version. No terminal commands needed.
+- **Re-check workers.** The Workers page has a **Re-check** button that looks for worker CLIs again,
+  for example right after installing one.
+
+### Fixed
+
+- **A worker installed while the dashboard was running did not show up** until the dashboard
+  restarted. On Windows the PATH was read only once, at start. It is now read again on every
+  check: a new CLI appears within a minute, or at once with Re-check.
+
 ## 0.15.0
 
 ### Added

@@ -44,12 +44,15 @@ const usage = new UsageIndex({ projectsDir: PROJECTS, indexFile: path.join(STATE
 
 // ───────────── helpers ─────────────
 const BIN = require('../lib/bin');
-const ENV = BIN.withPath(process.env, BIN.extraDirs(HOME));
+// Built per call: a CLI installed after the dashboard started (new folder on the PATH, which Windows
+// keeps in the registry) is found within a minute, or at once with Re-check.
+const envNow = () => BIN.withPath(process.env, BIN.extraDirs(HOME));
 function sh(cmd, args, timeout = 4000) {
+  const ENV = envNow();
   const c = BIN.command(cmd, args, ENV);
   return new Promise(res => execFile(c.file, c.args, { ...c.options, timeout, env: ENV, maxBuffer: 4e6 }, (err, stdout, stderr) => res({ ok: !err, stdout: String(stdout || ''), out: String(stdout || '') + String(stderr || '') })));
 }
-const which = cmd => BIN.which(cmd, ENV);
+const which = cmd => BIN.which(cmd, envNow());
 
 // ───────────── runs ─────────────
 let runsCache = { sig: '', runs: [] };
@@ -350,6 +353,27 @@ const POST = {
   '/api/remote/devices': async () => [200, { ok: true, on: !!sync, devices: sync ? (await sync.status()).peers.map(p => ({ name: p.name, platform: p.platform, online: p.online, allows: p.remote || 'unknown', waiting: p.waiting })) : [] }],
   // `conductor-panel start` asks an outdated dashboard to quit this way where it cannot signal it (Windows)
   '/api/quit': async () => { setTimeout(() => process.exit(0), 150); return [200, { ok: true }]; },
+  '/api/workers/recheck': async () => { BIN.forget(); versionCache.clear(); modelsCache.clear(); return [200, { ok: true, workers: await workerInfo() }]; },
+  // Pull the latest Conductor into Claude Code (and Codex when it has the plugin), then move to it.
+  '/api/update': async () => {
+    if (!which('claude')) return [200, { ok: false, error: 'claude CLI not found' }];
+    let out = '';
+    const run = async (cmd, args) => { const r = await sh(cmd, args, 180000); out += `$ ${cmd} ${args.join(' ')}\n${r.out.trim()}\n`; return r.ok; };
+    if (!(await run('claude', ['plugin', 'marketplace', 'update', 'conductor'])) || !(await run('claude', ['plugin', 'update', 'conductor@conductor']))) return [200, { ok: false, error: 'update failed', out }];
+    const next = newerInstall();
+    const codex = (await hostStatus()).hosts.find(x => x.id === 'codex');
+    if (codex.cli && codex.installed) {
+      // Codex reads the plugin from its marketplace: a git one is refreshed; a local one that is
+      // one of Claude Code's version folders (how the dashboard installs it) moves to the new folder.
+      let src = '', type = '';
+      try { const m = fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml'), 'utf8').match(/\[marketplaces\.conductor\]([^[]*)/); if (m) { type = (m[1].match(/source_type\s*=\s*"([^"]*)"/) || [])[1] || ''; src = (m[1].match(/source\s*=\s*"([^"]*)"/) || [])[1] || ''; } } catch {}
+      if (type === 'git') await run('codex', ['plugin', 'marketplace', 'upgrade', 'conductor']);
+      else if (next && /[\\/]\d+\.\d+\.\d+[\\/]?$/.test(src)) { await run('codex', ['plugin', 'marketplace', 'remove', 'conductor']); await run('codex', ['plugin', 'marketplace', 'add', next]); }
+      await run('codex', ['plugin', 'add', 'conductor@conductor']);
+    }
+    if (next) setTimeout(() => handOver(next), 500);
+    return [200, { ok: true, out, next: next ? path.basename(next) : null, version: VERSION }];
+  },
   '/api/rescan': async () => { usage.scan(); versionCache.clear(); modelsCache.clear(); return [200, { ok: true }]; },
   '/api/accounts/use': async b => {
     const name = String(b.name || '');
@@ -461,9 +485,8 @@ function newerInstall() {
   return best;
 }
 let handingOver = false;
-setInterval(async () => {
-  const next = !handingOver && newerInstall();
-  if (!next) return;
+async function handOver(next) {
+  if (handingOver || !next) return;
   handingOver = true;
   console.log(`conductor dashboard ${VERSION}: ${path.basename(next)} is installed, handing over`);
   if (sync) await sync.stop().catch(() => {});
@@ -473,7 +496,8 @@ setInterval(async () => {
     setTimeout(() => process.exit(0), 300);
   });
   if (server.closeAllConnections) server.closeAllConnections();
-}, 60000).unref();
+}
+setInterval(() => handOver(newerInstall()), 60000).unref();
 // Claude account rotation, checked here too so a limit that resets (early or on time) is noticed
 // without a prompt being sent. auto() throttles itself to CONDUCTOR_ACCOUNT_POLL (default 5 min)
 // across hooks and this timer, and reads usage only (no tokens are spent).
