@@ -44,6 +44,18 @@ test('Windows: CLIs are found with their extension and npm shims run without cmd
     assert.ok(!o.args[3].includes('\n'));
     assert.strictEqual(escArg('a b'), '^"a^ b^"');
 
+    // installed by a PowerShell script: only a .ps1 is there
+    fs.mkdirSync(path.join(d, 'node_modules', 'qwen'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'node_modules', 'qwen', 'cli.js'), '');
+    fs.writeFileSync(path.join(d, 'qwen.ps1'), '#!/usr/bin/env pwsh\n$basedir=Split-Path $MyInvocation.MyCommand.Definition -Parent\n& "$basedir/node$exe"  "$basedir/node_modules/qwen/cli.js" $args\n');
+    fs.writeFileSync(path.join(d, 'cursor-agent.ps1'), '& "$PSScriptRoot\\versions\\1.0\\cursor-agent.exe" @args\n');
+    assert.strictEqual(which('qwen', env, 'win32'), path.join(d, 'qwen.ps1'));
+    assert.deepStrictEqual(command('qwen', ['-p', prompt], env, 'win32').args, [path.join(d, 'node_modules', 'qwen', 'cli.js'), '-p', prompt]);
+    const ca = command('cursor-agent', ['-p', prompt], env, 'win32');
+    assert.strictEqual(ca.file, 'powershell.exe');
+    assert.deepStrictEqual(ca.args.slice(-3), [path.join(d, 'cursor-agent.ps1'), '-p', prompt]);
+    assert.strictEqual(which('copilot', env, 'win32'), path.join(d, 'copilot.cmd'), '.cmd is preferred over .ps1');
+
     // withPath keeps Windows' own spelling of the variable
     const w = withPath({ Path: 'C:\\a' }, ['C:\\b']);
     assert.deepStrictEqual(Object.keys(w), ['Path']);

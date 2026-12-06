@@ -25,8 +25,10 @@ outdated() {
 }
 start() {
   if up "$URL" && outdated; then
-    kill "$(curl -fsS --max-time 1 "$URL/api/health" | sed -nE 's/.*"pid":([0-9]+).*/\1/p')" 2>/dev/null \
-      || curl -fsS --max-time 2 -X POST -H 'x-conductor: 1' -H 'Content-Type: application/json' -d '{}' "$URL/api/quit" >/dev/null 2>&1
+    # ask it to quit (works everywhere); signal it only if it is too old to know /api/quit. Not the
+    # other way round: under Git Bash on Windows, kill takes the Windows pid for another process's.
+    curl -fsS --max-time 2 -X POST -H 'x-conductor: 1' -H 'Content-Type: application/json' -d '{}' "$URL/api/quit" >/dev/null 2>&1 \
+      || { [ "$(uname -s 2>/dev/null | cut -c1-5)" != MINGW ] && [ "$(uname -s 2>/dev/null | cut -c1-4)" != MSYS ] && kill "$(curl -fsS --max-time 1 "$URL/api/health" | sed -nE 's/.*"pid":([0-9]+).*/\1/p')" 2>/dev/null; }
     for _ in $(seq 1 20); do up "$URL" || break; sleep 0.25; done
   fi
   up "$URL" && { echo "conductor-panel: dashboard running at $URL"; return 0; }

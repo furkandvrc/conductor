@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.14.2
+
+### Fixed
+
+- **Windows: workers installed with PowerShell.** Worker CLIs that a PowerShell script installed are
+  now found and started.
+  - **`.ps1` launchers:** npm's PowerShell shim is read and the CLI behind it is started directly;
+    any other `.ps1` runs through `powershell -File`, which receives the arguments as they are.
+  - **Current PATH:** the PATH is also read from the registry, so a CLI installed after the
+    dashboard started is found without a restart.
+  - **Install folders:** scoop, pnpm, bun and the folders of the OpenCode and Cursor install
+    scripts are searched too.
+- **Windows: the dashboard stayed on the old version after an update.**
+  - **Restart order:** the restart now asks the old dashboard to quit before trying a signal (under
+    Git Bash the Windows process id is not one bash can signal).
+  - **Self-update:** the dashboard also notices a newer install next to its own and hands over to
+    it within a minute.
+
 ## 0.14.1
 
 ### Fixed

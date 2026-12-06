@@ -423,6 +423,35 @@ server.listen(PORT, HOST, () => {
   syncApply().catch(e => console.error(`conductor sync: ${e.message || e}`));
 });
 setInterval(() => usage.scan(), 60000).unref();
+// A plugin update installs the new version next to this one (…/conductor/<version>). The session-start
+// hook restarts an outdated dashboard, but where it cannot stop this process (Windows, Git Bash), the
+// dashboard notices by itself: it frees the port and starts the newer copy in its place.
+const semver = v => String(v).split('.').map(Number);
+const newer = (a, b) => { const x = semver(a), y = semver(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+function newerInstall() {
+  const parent = path.dirname(ROOT);
+  let best = null;
+  for (const name of (() => { try { return fs.readdirSync(parent); } catch { return []; } })()) {
+    if (!/^\d+\.\d+\.\d+$/.test(name) || !newer(name, VERSION) || (best && !newer(name, path.basename(best)))) continue;
+    const dir = path.join(parent, name);
+    if (fs.existsSync(path.join(dir, 'dashboard', 'server.js'))) best = dir;
+  }
+  return best;
+}
+let handingOver = false;
+setInterval(async () => {
+  const next = !handingOver && newerInstall();
+  if (!next) return;
+  handingOver = true;
+  console.log(`conductor dashboard ${VERSION}: ${path.basename(next)} is installed, handing over`);
+  if (sync) await sync.stop().catch(() => {});
+  server.close(() => {
+    const log = fs.openSync(path.join(STATE, 'dashboard.log'), 'a');
+    require('child_process').spawn(process.execPath, [path.join(next, 'dashboard', 'server.js')], { detached: true, stdio: ['ignore', log, log], env: process.env, windowsHide: true }).unref();
+    setTimeout(() => process.exit(0), 300);
+  });
+  if (server.closeAllConnections) server.closeAllConnections();
+}, 60000).unref();
 // Claude account rotation, checked here too so a limit that resets (early or on time) is noticed
 // without a prompt being sent. auto() throttles itself to CONDUCTOR_ACCOUNT_POLL (default 5 min)
 // across hooks and this timer, and reads usage only (no tokens are spent).
