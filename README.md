@@ -153,6 +153,8 @@ on several transcript lines. Prices are editable under Settings → Pricing.
 The **Projects** page lists every project Claude Code or Codex has worked in, on this computer and
 on your paired ones; a project on both is one card. Each card shows:
 
+![Projects page: cards for a live game with App Store, Google Play and Adapty numbers, an app waiting for App Store review with a Turkish summary, a Steam playtest and a live API with Sentry and Vercel (demo data)](docs/screenshots/projects.jpg)
+
 - **What it is and where it stands:** type (app, game, website, service, tool…), platforms and
   stage: idea, in development, testing, in review, live or paused. Type and platforms are guessed
   from the folder (Godot, Unity, Flutter, React Native, Xcode, Android, web) until you set them.
