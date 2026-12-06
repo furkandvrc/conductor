@@ -3,15 +3,52 @@
 [![CI](https://github.com/furkandvrc/conductor/actions/workflows/ci.yml/badge.svg)](https://github.com/furkandvrc/conductor/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/furkandvrc/conductor)](https://github.com/furkandvrc/conductor/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](#install)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-0b675e)](#install)
 [![Codex plugin](https://img.shields.io/badge/Codex-plugin-10a37f)](#install)
 
-**One agent orchestrates; other models do the volume work.**
+**Your coding agent plans; other models do the volume work.**
 
-Conductor is a plugin for **Claude Code** and **Codex**. The agent you are talking to, Claude
-Code or Codex, stays the planner and reviewer. Bulk reading, mechanical edits, second-opinion
-reviews and text chores go to other agents and models you already pay for, or to models you host
-yourself. A local dashboard shows what Claude costs, what the workers did and how they performed.
+Conductor is a plugin for **Claude Code** and **Codex**. The agent you talk to stays the planner
+and reviewer. Bulk reading, mechanical edits, second opinions and text chores go to the other
+coding agents and models you already pay for (Codex, Cursor, Copilot, Antigravity, OpenCode,
+Qwen, Claude Code itself) or to models you host. A local dashboard shows what everything costs,
+what each worker did, and how your Claude accounts and computers are doing.
+
+![The Conductor dashboard: status of delegated work, workers, the Claude account in use and paired computers, then a timeline of delegated tasks and the costs](docs/screenshots/overview-dark.jpg)
+
+## What it does
+
+- **Hands work to other models.** Claude (or Codex) briefs a worker, gets back a short report
+  instead of the whole transcript, and checks the result. You save tokens on the expensive model
+  and use the subscriptions you already have. [More](#hand-work-to-other-models)
+- **Shows every model's cost in one place.** Claude Code sessions, Codex and every delegated
+  task, per model, per project, per day. [More](#the-dashboard)
+- **Switches Claude accounts at the limit.** With two or more subscriptions, Claude Code moves to
+  the next account before the 5-hour or weekly limit stops you, and back when the main one has
+  room again. Connectors and the Chrome browser of every account stay usable. [More](#several-claude-accounts)
+- **Continues a session on your other computer.** Start on the Mac, carry on on the Windows PC
+  with `claude --resume`; conversations and project memory follow you over the local network,
+  end-to-end encrypted. [More](#continue-on-another-computer)
+- **Lets Claude work on the other computer.** Ask Claude on one machine to look at, read files
+  on, run commands on or give a task to the other one, with the permission you set there.
+  [More](#work-on-the-other-computer)
+
+## Quick start
+
+In Claude Code:
+
+```text
+/plugin marketplace add furkandvrc/conductor
+/plugin install conductor@conductor
+/conductor:setup
+```
+
+`/conductor:setup` checks the requirements, lists the workers you have and how to install the
+others, and opens the dashboard at <http://127.0.0.1:4747>. From then on Claude delegates on its
+own; you can also ask for it ("have Copilot review this", "use a cheaper model").
+Codex, Windows and updating: see [Install](#install).
+
+## Hand work to other models
 
 | Worker | Runs through | Typical use |
 |---|---|---|
@@ -26,11 +63,13 @@ yourself. A local dashboard shows what Claude costs, what the workers did and ho
 | *your endpoints* | **any number** of OpenAI-compatible APIs: Ollama, LM Studio, vLLM, llama.cpp, OpenRouter… | free or self-hosted text chores |
 | *custom CLIs* | any headless CLI, defined in `workers.json` | whatever you configure |
 
-You need only one worker. Each one can be turned on or off, and given its own default model and
-role, from the dashboard. The orchestrator never delegates to itself: Claude Code sees Codex,
-Cursor and the others, and Codex sees Claude Code and the others.
+One worker is enough. Turn each on or off and give it a default model and a role on the
+dashboard's **Workers** page. The orchestrator never delegates to itself: Claude Code sees Codex,
+Cursor and the others; Codex sees Claude Code and the others.
 
-## How it works
+![Workers page: each worker with its status, model, role and an optional model pool](docs/screenshots/workers.jpg)
+
+### How it works
 
 1. A `SessionStart` hook detects the host (Claude Code or Codex). It tells the orchestrator
    which workers are available and what each is good at, excluding the host itself. In Codex it
@@ -56,72 +95,6 @@ git diff --staged | delegate local "Write a one-line conventional commit message
 gen-image "flat green sprout icon" assets/icons/sprout.png --transparent
 ```
 
-## Dashboard
-
-`conductor-panel open` opens <http://127.0.0.1:4747>. The dashboard starts in the background
-with every Claude Code session, listens on localhost only, and nothing it reads leaves your
-machine. The interface is in English and Turkish.
-
-| Page | What you get |
-|---|---|
-| **Overview** | what is running now, today and this month across all models (with budgets), tokens and delegated tasks of the last 30 days, daily cost, each Claude account's 5-hour and weekly use, a timeline of every worker's tasks, recent tasks, projects, setup checklist |
-| **Usage** | every model you use in one place (Opus 5.5, Sonnet 5.5, GPT-6 Luna, Gemini image…), whichever tool ran it: Claude Code sessions (their transcripts), Codex (its session files and the token totals of delegated Codex runs) and every delegated task. One row per model with the tools that ran it; click one to see it alone. 24 hours to all time, project filter, cost, token and task charts, tool, project and session tables |
-| **Workers** | turn each worker on or off; set its model (loaded from the CLI or the endpoint) and role; add, edit, test and delete endpoints; per-worker stats |
-| **Accounts** | each Claude account's 5-hour and weekly use with reset times (refreshed by itself, no tokens spent), switch and "make main" buttons, the switch history, which connectors and browsers the account bridge shares, and the switching and sharing settings |
-| **Devices** | continue a session on your other computer on the same network: pair once, then the conversations of shared projects follow you, with the `claude --resume` command to run there (see [Continue on another computer](#continue-on-another-computer)) |
-| **Tasks** | running tasks with a live timer, then delegated tasks by time range (last 7 days first), searchable; open one to see the brief, the report and the full log |
-| **Office** | [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) embedded: your sessions and workers as pixel characters, named after the model doing the work (optional) |
-| **Settings** | orchestrator (automatic, Claude Code or Codex) and one-click installation into each host; timeout; budgets; prices; office switches |
-
-**About the cost figures:** they come from Claude Code's own transcripts (`~/.claude/projects`),
-priced at Anthropic API list rates. They are an *API-equivalent* figure, useful for comparison,
-and not your subscription bill. Each message is counted once, even though Claude Code writes it
-on several transcript lines. Prices are editable under Settings → Pricing.
-
-## Install
-
-From GitHub:
-
-```text
-/plugin marketplace add furkandvrc/conductor
-/plugin install conductor@conductor
-/conductor:setup
-```
-
-From a local clone:
-
-```bash
-git clone https://github.com/furkandvrc/conductor
-claude plugin marketplace add ./conductor
-claude plugin install conductor@conductor
-```
-
-Then, in Claude Code, run `/conductor:setup`. It checks the requirements, shows which workers are
-missing and how to install them, and starts the dashboard.
-
-**Requirements:**
-- macOS, Linux or Windows (with Git for Windows, which Claude Code needs there anyway; Windows is newer and less tested)
-- `bash`, `curl`, `python3`, and Node.js 18 or later
-- At least one worker: `agy`, `cursor-agent` or `copilot`, signed in once interactively; or an
-  OpenAI-compatible endpoint
-- Optional: `uv` for transparent PNGs, ImageMagick for image conversion on Linux, and
-  `npm install -g pixel-agents` for the office
-
-### Codex
-
-To install from GitHub:
-
-```bash
-codex plugin marketplace add furkandvrc/conductor
-codex plugin add conductor@conductor
-```
-
-Or use Dashboard → Settings → Orchestrator → **Install Conductor** next to Codex.
-
-Approve the plugin's hook the first time Codex asks. From then on, Codex starts each session as
-the orchestrator and can hand work to Claude Code and the other workers. Codex does not put
-plugin executables on PATH, so the hook gives it the full path of `delegate`.
-
 ### Endpoints (local or hosted models)
 
 Go to Dashboard → Workers → **Add an endpoint**. You can add as many as you like (Ollama on
@@ -146,24 +119,31 @@ the flag before it are dropped.
     "goodAt": "small, precise edits" } ] }
 ```
 
-## Commands
+## The dashboard
 
-| Command | Purpose |
+`conductor-panel open` opens <http://127.0.0.1:4747>. It starts in the background with every
+Claude Code session, listens on localhost only, and nothing it reads leaves your machine. It is
+in English and Turkish, with light and dark themes.
+
+| Page | What you get |
 |---|---|
-| `delegate <worker> [--write] [--model M] [--timeout S] [--dir D] "<task>"` | run a worker; stdin is appended as context |
-| `delegate status` | every known worker: enabled, installed, configured |
-| `delegate list [--for claude\|codex]` | usable workers and their roles, excluding the given host |
-| `delegate models <worker>` | models a worker offers |
-| `gen-image "<prompt>" out.png [--transparent] [--variants N]` | generate an image into the project via Antigravity |
-| `conductor-panel [open\|start\|stop\|restart\|status]` | control the dashboard |
-| `conductor-panel office [start\|stop\|status]` | control Pixel Agents on port 4748 |
-| `claude-account add\|login\|list\|status\|use\|remove [name]` | rotate between Claude accounts when one hits its limit (see below) |
-| `claude-account connectors` | the other accounts' connectors and Chrome browser this session reaches (account bridge) |
+| **Overview** | one tile per area (delegated work, workers, the Claude account in use, other computers), marked when something needs you; a timeline of every worker's tasks; today's and this month's cost with budgets; daily cost; account limits; recent tasks; projects; a setup checklist |
+| **Tasks** | running tasks with a live timer, then every delegated task, searchable; open one for the brief, the report and the full log |
+| **Workers** | turn workers on or off, set model and role, model pools, endpoints (add, test, delete), **Re-check** after installing a CLI |
+| **Usage** | every model you use (Opus, Sonnet, GPT, Gemini…), whichever tool ran it: cost, tokens and tasks by day, model, tool, project and session, from 24 hours to all time |
+| **Accounts** | each Claude account's 5-hour and weekly use with reset times, switch and "make main", switch history, what the account bridge shares |
+| **Devices** | pair your other computers, continue their sessions here, and choose what they may do on this one |
+| **Office** | [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents): your sessions and workers as pixel characters (optional) |
+| **Settings** | orchestrator and one-click install into Claude Code or Codex, delegation level, budgets, prices, **Update Conductor** |
 
-The plugin puts these commands on Claude's PATH. To use them in your own shell, link them, for
-example: `ln -s "$PWD/bin/"* ~/.local/bin/`.
+![Usage page: cost per model and per day across Claude Code, Codex and delegated tasks](docs/screenshots/usage.jpg)
 
-## Claude accounts
+**About the cost figures:** they come from Claude Code's own transcripts (`~/.claude/projects`),
+priced at Anthropic API list rates. They are an *API-equivalent* figure, useful for comparison,
+and not your subscription bill. Each message is counted once, even though Claude Code writes it
+on several transcript lines. Prices are editable under Settings → Pricing.
+
+## Several Claude accounts
 
 If you have more than one Claude subscription, Conductor can move Claude Code to the next one
 when the active account reaches its 5-hour or weekly limit.
@@ -192,6 +172,8 @@ history and memory stay the same. New sessions and `delegate` runs use the new a
 away; a session that was already running picks it up at its next token refresh, or with `/exit`
 and `claude --continue`. Saved sign-ins live in the macOS Keychain (elsewhere in
 `~/.claude/conductor/accounts/`, mode 600). Turn it off with `CONDUCTOR_ACCOUNTS=0`.
+
+![Accounts page: two Claude accounts with their 5-hour and weekly use, the one in use highlighted](docs/screenshots/accounts.jpg)
 
 ### Connectors and Chrome of your other accounts
 
@@ -280,7 +262,9 @@ conversation up where it stopped. `/resume` in Claude Code lists the session too
 - **Uptime.** Sync runs inside the dashboard, so it works while the dashboard runs. The dashboard
   starts with every Claude Code session.
 
-### Work on the other computer
+![Devices page: a paired Windows PC with its recent sessions and the command to continue each one here](docs/screenshots/devices.jpg)
+
+## Work on the other computer
 
 Paired computers can also hand each other work. Ask Claude on the Mac "why don't the workers show
 up on the PC?" or "run the tests on the Windows machine", and it uses the `device_*` tools instead
@@ -305,21 +289,6 @@ paired computers may do here*.
   listed on the Devices page; commands, writes and tasks also raise a notification.
 - The tools come from the plugin's `devices` MCP server and appear when sync is on. Codex has no
   MCP servers in its plugins, so they are Claude Code only.
-
-## Configuration
-
-Everything can be set from the dashboard. These are the underlying files:
-
-| Path | Contents |
-|---|---|
-| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS`, `CONDUCTOR_REMOTE` (off, read, full) |
-| `~/.config/conductor/workers.json` | per-worker `enabled` / `model` / `goodAt` / `pool` (`[{ model, weight }]`), plus `custom` CLI definitions |
-| `~/.config/conductor/endpoints.json` | OpenAI-compatible endpoints with their secrets (mode 600); a 0.2 `local.env` is migrated automatically |
-| `~/.config/conductor/pricing.json` | price overrides per model |
-| `~/.claude/conductor/` | `logs/`, `runs.jsonl` (one record per task), `usage-index.json`, server logs, `sync/` (this computer's sync key, paired computers, progress; mode 600) |
-
-Environment variables: `CONDUCTOR_PANEL_PORT` (4747), `CONDUCTOR_OFFICE_PORT` (4748), and
-`CONDUCTOR_PIXEL_CONFIG=0` to stop Conductor from enabling Pixel Agents' "Watch All Sessions".
 
 ## Office (optional)
 
@@ -347,6 +316,100 @@ The patch is rebuilt from the pristine bundle at every office start, so it survi
 
 Pixel Agents asks for a one-time approval before it adds its hooks to `~/.claude/settings.json`.
 That approval is yours to give in its UI.
+
+## Install
+
+### Claude Code
+
+From GitHub:
+
+```text
+/plugin marketplace add furkandvrc/conductor
+/plugin install conductor@conductor
+/conductor:setup
+```
+
+From a local clone:
+
+```bash
+git clone https://github.com/furkandvrc/conductor
+claude plugin marketplace add ./conductor
+claude plugin install conductor@conductor
+```
+
+**Requirements:**
+- macOS, Linux or Windows (with Git for Windows, which Claude Code needs there anyway)
+- `bash`, `curl`, `python3`, and Node.js 18 or later
+- At least one worker: `agy`, `cursor-agent`, `copilot`, `codex`… signed in once
+  interactively; or an OpenAI-compatible endpoint
+- Optional: `uv` for transparent PNGs, ImageMagick for image conversion on Linux, and
+  `npm install -g pixel-agents` for the office
+
+### Codex
+
+To install from GitHub:
+
+```bash
+codex plugin marketplace add furkandvrc/conductor
+codex plugin add conductor@conductor
+```
+
+Or use Dashboard → Settings → Orchestrator → **Install Conductor** next to Codex.
+
+Approve the plugin's hook the first time Codex asks. From then on, Codex starts each session as
+the orchestrator and can hand work to Claude Code and the other workers. Codex does not put
+plugin executables on PATH, so the hook gives it the full path of `delegate`.
+
+### Windows
+
+Install exactly as above, in Claude Code on Windows. Workers installed with npm, winget, scoop or
+a PowerShell script are found wherever they are on the PATH; after installing one while the
+dashboard runs, press **Re-check** on the Workers page. The first time sync is turned on, Windows
+asks whether Node.js may use the network: allow private networks.
+
+### Updating
+
+Dashboard → Settings → **Update Conductor** updates the plugin in Claude Code (and in Codex when
+it has it) and restarts the dashboard on the new version. The same from a terminal:
+
+```bash
+claude plugin marketplace update conductor
+claude plugin update conductor@conductor
+```
+
+A running dashboard notices a newer installed version by itself within a minute.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `delegate <worker> [--write] [--model M] [--timeout S] [--dir D] "<task>"` | run a worker; stdin is appended as context |
+| `delegate status` | every known worker: enabled, installed, configured |
+| `delegate list [--for claude\|codex]` | usable workers and their roles, excluding the given host |
+| `delegate models <worker>` | models a worker offers |
+| `gen-image "<prompt>" out.png [--transparent] [--variants N]` | generate an image into the project via Antigravity |
+| `conductor-panel [open\|start\|stop\|restart\|status]` | control the dashboard |
+| `conductor-panel office [start\|stop\|status]` | control Pixel Agents on port 4748 |
+| `claude-account add\|login\|list\|status\|use\|remove [name]` | rotate between Claude accounts when one hits its limit (see below) |
+| `claude-account connectors` | the other accounts' connectors and Chrome browser this session reaches (account bridge) |
+
+The plugin puts these commands on Claude's PATH. To use them in your own shell, link them, for
+example: `ln -s "$PWD/bin/"* ~/.local/bin/`.
+
+## Configuration
+
+Everything can be set from the dashboard. These are the underlying files:
+
+| Path | Contents |
+|---|---|
+| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS`, `CONDUCTOR_REMOTE` (off, read, full) |
+| `~/.config/conductor/workers.json` | per-worker `enabled` / `model` / `goodAt` / `pool` (`[{ model, weight }]`), plus `custom` CLI definitions |
+| `~/.config/conductor/endpoints.json` | OpenAI-compatible endpoints with their secrets (mode 600); a 0.2 `local.env` is migrated automatically |
+| `~/.config/conductor/pricing.json` | price overrides per model |
+| `~/.claude/conductor/` | `logs/`, `runs.jsonl` (one record per task), `usage-index.json`, server logs, `sync/` (this computer's sync key, paired computers, progress; mode 600) |
+
+Environment variables: `CONDUCTOR_PANEL_PORT` (4747), `CONDUCTOR_OFFICE_PORT` (4748), and
+`CONDUCTOR_PIXEL_CONFIG=0` to stop Conductor from enabling Pixel Agents' "Watch All Sessions".
 
 ## Security and privacy
 
@@ -382,45 +445,35 @@ MIT. Pixel Agents is a separate MIT project by its authors; Conductor only talks
 
 ### Türkçe özet
 
-Conductor, Claude Code ve Codex için bir plugin. Konuştuğun ajan (Claude Code ya da Codex)
-yönetici olarak kalır. Çok dosya okuma, toplu düzenleme, ikinci görüş ve commit mesajı gibi
-hacimli işler diğer ajanlara gider: Claude Code, Codex, Antigravity, Cursor, Copilot, OpenCode,
-Qwen, özel CLI'lar ve istediğin kadar OpenAI uyumlu uç nokta (Ollama, LM Studio, OpenRouter…).
-Yönetici kendine iş vermez; Codex'e kurulduğunda altında Claude Code çalışır.
+Conductor, Claude Code ve Codex için bir eklenti. Konuştuğun ajan planlar ve kontrol eder; çok
+dosya okuma, toplu düzenleme, ikinci görüş ve commit mesajı gibi hacimli işler zaten ödediğin
+diğer ajanlara gider: Codex, Cursor, Copilot, Antigravity, OpenCode, Qwen, Claude Code ve
+istediğin kadar OpenAI uyumlu uç nokta (Ollama, LM Studio, OpenRouter…). Worker yalnızca kısa bir
+rapor döndürür, böylece pahalı modelin token'ı korunur.
 
-Kurulumdan sonra `/conductor:setup` çalıştır. Dashboard'u açmak için `conductor-panel open`
-yaz. Dashboard Türkçe ve İngilizce; Claude maliyetini, devredilen görevleri, worker'ları, ayarları
-ve piksel ofisi gösterir.
+**Kurulum:** Claude Code'da `/plugin marketplace add furkandvrc/conductor`,
+`/plugin install conductor@conductor`, sonra `/conductor:setup`. Panel
+<http://127.0.0.1:4747> adresinde açılır; Türkçe ve İngilizce, açık ve koyu tema. Güncellemek
+için Ayarlar → **Conductor'ı güncelle**.
 
-Birden fazla Claude aboneliğin varsa: `claude-account add main` mevcut hesabı kaydeder,
-`claude-account login second` diğer hesaba mevcut oturumu bozmadan giriş yapar. Aktif hesap 5 saatlik
-ya da haftalık limite gelince Conductor Claude Code'u sıradaki hesaba geçirir; MCP girişleri ve
-ayarlar değişmez. Yeni oturumlar yeni hesabı hemen kullanır; açık oturum bir sonraki token
-yenilemesinde ya da `/exit` + `claude --continue` ile geçer.
+**Panel:** Genel Bakış her alanı tek bakışta gösterir (devredilen işler, hazır worker'lar,
+kullanılan Claude hesabı, diğer bilgisayarlar); dikkat isteyen kutu renklenir. Görevler,
+Worker'lar, Kullanım (tüm modellerin maliyeti), Hesaplar, Cihazlar, Ofis ve Ayarlar sayfaları
+soldaki menüde amaçlarına göre gruplanır.
 
-Hesap köprüsü (varsayılan açık): bir hesaba eklenmiş claude.ai bağlayıcıları (Figma, Notion,
-Drive…) ve Claude uzantısı o hesapla oturum açmış Chrome, Claude Code hangi hesapla çalışırsa
-çalışsın her oturumda `<hesap>_<bağlayıcı>__<araç>` ve `<hesap>_chrome__<araç>` araçlarıyla
-kullanılabilir. Çağrılar o hesabın girişiyle yapılır ve model kotası harcamaz; limitteki hesabın
-bağlayıcıları da çalışır. Oturum ortasında hesap değişirse tarayıcı işi yeni hesabın Chrome'una
-değil, oturumun başladığı tarayıcıya devam eder (bir hook modeli o tarayıcının araçlarına
-yönlendirir). `claude-account connectors` neyin açık olduğunu gösterir;
-`CONDUCTOR_ACCOUNT_CONNECTORS=0` kapatır. Panelde **Kullanım** sayfası tüm modelleri (Claude Code,
-Codex ve worker görevleri) bir arada, **Hesaplar** sayfası hesapların kotasını ve neyin
-paylaşıldığını gösterir.
+**Birden fazla Claude hesabı:** `claude-account add main`, `claude-account login second`. Aktif
+hesap 5 saatlik ya da haftalık limite gelmeden Conductor Claude Code'u sıradaki hesaba geçirir,
+ana hesapta yer açılınca geri döner; limitte duran iş kendiliğinden devam eder. Her hesabın
+claude.ai bağlayıcıları (Figma, Notion, Drive…) ve Chrome'u her oturumda kullanılabilir.
 
-Başka bilgisayarda devam: iki bilgisayarda da (Mac, Windows ya da Linux; Claude Code, bu eklenti ve
-Node.js kurulu, aynı Wi-Fi'da) panelin **Cihazlar** sayfasından eşitlemeyi aç. Birbirlerini kendileri
-bulurlar; bir kez eşleştir (iki ekranda aynı altı haneli kod çıkar, ikisinde de onayla). Bundan sonra
-iki bilgisayarda da olan projelerin konuşmaları ve proje hafızası, yollar o bilgisayarın klasörlerine
-çevrilerek karşıya geçer. **Burada devam et** listesindeki komutla (`claude --resume <id>`) oturum
-kaldığı yerden açılır. Kodun kendisi kopyalanmaz, git ile push/pull yap; sayfa iki taraf farklı
-commit'teyse uyarır. Uçtan uca şifreli (X25519 + AES-256-GCM); yalnızca eşleşmiş bilgisayarlar yanıt
-alır. Windows ilk seferde Node.js için ağ izni sorar: özel ağlarda izin ver.
+**Başka bilgisayarda devam:** iki bilgisayarda da (Mac, Windows ya da Linux, aynı ağda) panelin
+**Cihazlar** sayfasından eşitlemeyi aç ve bir kez eşleştir (iki ekranda aynı altı haneli kod).
+Ortak projelerin konuşmaları ve proje hafızası, yollar o bilgisayara çevrilerek karşıya geçer;
+**Burada devam et** listesindeki `claude --resume` komutuyla kaldığın yerden sürer. Kod git ile
+taşınır. Uçtan uca şifreli (X25519 + AES-256-GCM).
 
-Eşleşmiş bilgisayara iş verme: Mac'teki Claude'a "PC'de worker'lar neden görünmüyor?" ya da
-"testleri Windows'ta çalıştır" dediğinde `device_*` araçlarıyla diğer bilgisayara bakar, dosya okur,
-komut çalıştırır ya da oradaki Claude Code'a görev verir; iki yönde de çalışır. Neye izin verildiğini
-işin yapılacağı bilgisayar belirler: **Cihazlar** → *Eşleşmiş bilgisayarlar burada ne yapabilir*
-(Kapalı varsayılan, Okuma, Tam). Kimlik bilgileri (SSH, bulut girişleri, `.env`, anahtarlar, Claude
-girişi) hiçbir seviyede okunamaz; her çağrı kaydedilir ve sayfada listelenir.
+**Diğer bilgisayara iş verme:** Mac'teki Claude'a "PC'de worker'lar neden görünmüyor?" ya da
+"testleri Windows'ta çalıştır" dediğinde `device_*` araçlarıyla diğer bilgisayara bakar, dosya
+okur, komut çalıştırır ya da oradaki Claude Code'a görev verir; iki yönde de çalışır. İzni işin
+yapılacağı bilgisayar verir: **Cihazlar** → *Eşleşmiş bilgisayarlar burada ne yapabilir* (Kapalı
+varsayılan, Okuma, Tam). Kimlik bilgileri hiçbir seviyede okunamaz; her çağrı kaydedilir.
