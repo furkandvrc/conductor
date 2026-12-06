@@ -68,6 +68,7 @@ machine. The interface is in English and Turkish.
 | **Usage** | every model you use in one place (Opus 5.5, Sonnet 5.5, GPT-6 Luna, Gemini image…), whichever tool ran it: Claude Code sessions (their transcripts), Codex (its session files and the token totals of delegated Codex runs) and every delegated task. One row per model with the tools that ran it; click one to see it alone. 24 hours to all time, project filter, cost, token and task charts, tool, project and session tables |
 | **Workers** | turn each worker on or off; set its model (loaded from the CLI or the endpoint) and role; add, edit, test and delete endpoints; per-worker stats |
 | **Accounts** | each Claude account's 5-hour and weekly use with reset times (refreshed by itself, no tokens spent), switch and "make main" buttons, the switch history, which connectors and browsers the account bridge shares, and the switching and sharing settings |
+| **Devices** | continue a session on your other computer on the same network: pair once, then the conversations of shared projects follow you, with the `claude --resume` command to run there (see [Continue on another computer](#continue-on-another-computer)) |
 | **Tasks** | running tasks with a live timer, then delegated tasks by time range (last 7 days first), searchable; open one to see the brief, the report and the full log |
 | **Office** | [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) embedded: your sessions and workers as pixel characters, named after the model doing the work (optional) |
 | **Settings** | orchestrator (automatic, Claude Code or Codex) and one-click installation into each host; timeout; budgets; prices; office switches |
@@ -234,17 +235,62 @@ the two accounts belong to different organizations with data rules (ZDR, residen
 whether that is fine; turn the bridge off with `CONDUCTOR_ACCOUNT_CONNECTORS=0`, or only its
 browser part with `CONDUCTOR_ACCOUNT_CHROME=0` (both are also switches on the dashboard).
 
+## Continue on another computer
+
+Start a session on your Mac, continue it on your Windows PC (or the other way round, or Linux).
+Turn on sync on the **Devices** page of both computers. They need Claude Code, this plugin and
+Node.js 18+, and the same Wi-Fi or network. They find each other on their own. Pair them once:
+
+1. Click **Pair** on one of them.
+2. Both screens show the same six-digit code. Accept on both.
+
+From then on each computer reads the other's new conversation lines every 15 seconds. The
+**Continue here** list shows the other computer's recent sessions, with a command to copy, such
+as `cd "C:\Users\you\code\game" && claude --resume <id>`. Running it there picks the
+conversation up where it stopped. `/resume` in Claude Code lists the session too.
+
+- **What moves.** Sessions are taken from the last 14 days (`CONDUCTOR_SYNC_DAYS`) and only from
+  projects that are on both computers. Two folders count as the same project when they have the
+  same git remote, or the same folder name when there is no remote. Clones in the usual places are
+  found by themselves; any other folder can be linked on the page. For each such project these
+  move:
+  - the session transcripts, with their subagents and saved tool outputs;
+  - the project's auto-memory.
+- **Paths.** Paths inside the moved files are rewritten to this computer's project folder and home
+  directory, so the model works on the right files here.
+- **What does not move.** The code itself: push and pull with git as usual. The page warns when
+  the two computers are on different commits or have uncommitted changes. `/rewind` checkpoints
+  and the up-arrow prompt history also stay on the computer that made them.
+- **Merging.** Transcripts are merged line by line and never overwritten. A session continued on
+  both computers at once keeps both branches, as with `/rewind`. For memory files the newer copy
+  wins. Deleting a memory file is not passed on.
+- **Security.** Sync is off until you turn it on. It then listens on port 4749 (TCP for sync, UDP
+  for discovery; `CONDUCTOR_SYNC_PORT`) on the local network.
+  - Only paired computers get an answer, and each computer only reads from the other.
+  - Pairing uses X25519 keys with a commit-then-reveal exchange, so a device in the middle cannot
+    make the two codes match.
+  - Every request and reply is encrypted with AES-256-GCM and bound to its sender, direction and
+    request, with timestamps and nonces against replay.
+  - **Unpair** forgets the other computer on both sides.
+- **Platform and network notes.**
+  - **Windows** asks once whether Node.js may use the network: allow private networks.
+  - **macOS** may ask whether to allow local network access.
+  - Networks that isolate their devices, such as guest Wi-Fi, block sync. If discovery is blocked
+    but the computers can reach each other, pair by IP address.
+- **Uptime.** Sync runs inside the dashboard, so it works while the dashboard runs. The dashboard
+  starts with every Claude Code session.
+
 ## Configuration
 
 Everything can be set from the dashboard. These are the underlying files:
 
 | Path | Contents |
 |---|---|
-| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME` |
+| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS` |
 | `~/.config/conductor/workers.json` | per-worker `enabled` / `model` / `goodAt` / `pool` (`[{ model, weight }]`), plus `custom` CLI definitions |
 | `~/.config/conductor/endpoints.json` | OpenAI-compatible endpoints with their secrets (mode 600); a 0.2 `local.env` is migrated automatically |
 | `~/.config/conductor/pricing.json` | price overrides per model |
-| `~/.claude/conductor/` | `logs/`, `runs.jsonl` (one record per task), `usage-index.json`, server logs |
+| `~/.claude/conductor/` | `logs/`, `runs.jsonl` (one record per task), `usage-index.json`, server logs, `sync/` (this computer's sync key, paired computers, progress; mode 600) |
 
 Environment variables: `CONDUCTOR_PANEL_PORT` (4747), `CONDUCTOR_OFFICE_PORT` (4748), and
 `CONDUCTOR_PIXEL_CONFIG=0` to stop Conductor from enabling Pixel Agents' "Watch All Sessions".
@@ -280,6 +326,9 @@ That approval is yours to give in its UI.
 
 - **Network:** the dashboard binds to 127.0.0.1 and rejects foreign `Host` headers (DNS
   rebinding). State-changing requests need a same-origin custom header (CSRF).
+  Session sync, when you turn it on, is the only part that listens on the local network; it
+  answers paired computers only, over an encrypted channel (see
+  [Continue on another computer](#continue-on-another-computer)).
 - **Settings files:** values written to the env files are validated against a strict character
   set, because `delegate` sources them.
 - **Logs:** they are served only from the plugin's log directory.
@@ -330,3 +379,12 @@ yönlendirir). `claude-account connectors` neyin açık olduğunu gösterir;
 `CONDUCTOR_ACCOUNT_CONNECTORS=0` kapatır. Panelde **Kullanım** sayfası tüm modelleri (Claude Code,
 Codex ve worker görevleri) bir arada, **Hesaplar** sayfası hesapların kotasını ve neyin
 paylaşıldığını gösterir.
+
+Başka bilgisayarda devam: iki bilgisayarda da (Mac, Windows ya da Linux; Claude Code, bu eklenti ve
+Node.js kurulu, aynı Wi-Fi'da) panelin **Cihazlar** sayfasından eşitlemeyi aç. Birbirlerini kendileri
+bulurlar; bir kez eşleştir (iki ekranda aynı altı haneli kod çıkar, ikisinde de onayla). Bundan sonra
+iki bilgisayarda da olan projelerin konuşmaları ve proje hafızası, yollar o bilgisayarın klasörlerine
+çevrilerek karşıya geçer. **Burada devam et** listesindeki komutla (`claude --resume <id>`) oturum
+kaldığı yerden açılır. Kodun kendisi kopyalanmaz, git ile push/pull yap; sayfa iki taraf farklı
+commit'teyse uyarır. Uçtan uca şifreli (X25519 + AES-256-GCM); yalnızca eşleşmiş bilgisayarlar yanıt
+alır. Windows ilk seferde Node.js için ağ izni sorar: özel ağlarda izin ver.

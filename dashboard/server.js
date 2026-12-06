@@ -19,6 +19,7 @@ const cfg = require('./lib/config');
 const { listModels } = require('./lib/local');
 const S = require('../lib/settings');
 const ACC = require('../lib/accounts');
+const SYNC = require('../lib/sync');
 const accounts = () => ACC.createManager({ env: { ...S.general(), ...process.env } });
 
 const HOME = os.homedir();
@@ -256,6 +257,36 @@ async function officeStatus() {
   };
 }
 
+// ───────────── session sync with the user's other computers (lib/sync.js) ─────────────
+// Off until switched on in the Devices page: it opens a port on the local network.
+let sync = null, syncSig = '', syncError = '';
+function syncConf() {
+  const g = { ...S.general(), ...process.env };
+  return { on: g.CONDUCTOR_SYNC === '1', name: g.CONDUCTOR_SYNC_NAME || '', port: Number(g.CONDUCTOR_SYNC_PORT) || SYNC.DEFAULT_PORT, days: Number(g.CONDUCTOR_SYNC_DAYS) || 14 };
+}
+async function syncApply() {
+  const c = syncConf(), sig = JSON.stringify(c);
+  if (sig === syncSig) return;
+  syncSig = sig;
+  if (sync) { await sync.stop(); sync = null; }
+  syncError = '';
+  if (!c.on) return;
+  const s = SYNC.createSync({
+    projectsDir: PROJECTS, stateDir: STATE, name: c.name, port: c.port, days: c.days, log: m => console.log(m),
+    onPairRequest: r => ACC.notify(`${r.name} wants to pair for session sync (code ${r.code}). Accept it on the dashboard's Devices page if ${r.name} shows the same code.`),
+  });
+  try { await s.start(); sync = s; } catch (e) { syncError = e.code === 'EADDRINUSE' ? `port ${c.port} is in use` : String(e.message || e); await s.stop().catch(() => {}); }
+}
+async function syncStatus() {
+  if (sync) return { ...(await sync.status()), error: '' };
+  const c = syncConf();
+  return { on: false, name: c.name ? SYNC.cleanName(c.name) : SYNC.defaultName(), port: c.port, days: c.days, error: syncError, peers: [], nearby: [], requests: [], outgoing: [] };
+}
+const withSync = fn => async b => {
+  if (!sync) return [400, { ok: false, error: 'sync is off' }];
+  try { const r = await fn(b || {}); return [200, { ok: true, ...(r || {}), status: await sync.status() }]; } catch (e) { return [400, { ok: false, error: String(e.message || e) }]; }
+};
+
 // ───────────── http ─────────────
 function json(res, code, body) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -274,6 +305,7 @@ const POST = {
   '/api/settings': async b => {
     const errors = saveSettings(b);
     if (b && b.conductor && Object.keys(b.conductor).some(k => /^CONDUCTOR_ACCOUNT_(CONNECTORS|CHROME)$/.test(k))) bridgeState.at = 0; // the Accounts page shows the new state
+    if (!errors.length && b && b.conductor && Object.keys(b.conductor).some(k => k.startsWith('CONDUCTOR_SYNC'))) await syncApply();
     return [errors.length ? 400 : 200, { ok: !errors.length, errors, settings: getSettings() }];
   },
   '/api/workers/save': async b => {
@@ -287,6 +319,21 @@ const POST = {
   '/api/hosts/install': async b => [200, await installHost(String(b.host || ''))],
   '/api/office/start': async () => { const r = await sh(PANEL_BIN, ['office', 'start'], 30000); return [200, { ...(await officeStatus()), output: r.out.trim() }]; },
   '/api/office/stop': async () => { const r = await sh(PANEL_BIN, ['office', 'stop'], 30000); return [200, { ...(await officeStatus()), output: r.out.trim() }]; },
+  '/api/sync/pair': withSync(async b => {
+    let { addr, port } = b;
+    if (b.id) { const n = (await sync.status()).nearby.find(x => x.id === b.id); if (!n) throw new Error('that computer is no longer on the network'); ({ addr, port } = n); }
+    addr = String(addr || '').trim();
+    if (!/^[\w.:-]{1,100}$/.test(addr)) throw new Error('give the other computer\'s IP address, e.g. 192.168.1.20');
+    return { pairing: await sync.pair(addr, Number(port) || undefined) };
+  }),
+  '/api/sync/confirm': withSync(b => sync.confirm(String(b.id || ''))),
+  '/api/sync/accept': withSync(b => sync.accept(String(b.id || ''))),
+  '/api/sync/reject': withSync(b => sync.reject(String(b.id || ''))),
+  '/api/sync/unpair': withSync(b => sync.unpair(String(b.id || ''))),
+  '/api/sync/link': withSync(b => sync.link(b.key, b.root)),
+  '/api/sync/now': withSync(() => sync.syncNow()),
+  // `conductor-panel start` asks an outdated dashboard to quit this way where it cannot signal it (Windows)
+  '/api/quit': async () => { setTimeout(() => process.exit(0), 150); return [200, { ok: true }]; },
   '/api/rescan': async () => { usage.scan(); versionCache.clear(); modelsCache.clear(); return [200, { ok: true }]; },
   '/api/accounts/use': async b => {
     const name = String(b.name || '');
@@ -336,6 +383,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, models.report(days, url.searchParams.get('project') || '', loadPricing(PRICING_FILE)));
     }
     if (p === '/api/modelorder') return json(res, 200, { order: models.order() });
+    if (p === '/api/sync') return json(res, 200, await syncStatus());
     if (p === '/api/bridge') return json(res, 200, await bridgeStatus(url.searchParams.get('refresh') === '1'));
     if (p === '/api/runs') {
       const runs = readRuns();
@@ -378,6 +426,7 @@ server.listen(PORT, HOST, () => {
   usage.scan();
   workerInfo().catch(() => {});
   setTimeout(() => bridgeStatus(false).catch(() => {}), 3000); // so the Accounts page opens without waiting
+  syncApply().catch(e => console.error(`conductor sync: ${e.message || e}`));
 });
 setInterval(() => usage.scan(), 60000).unref();
 // Claude account rotation, checked here too so a limit that resets (early or on time) is noticed

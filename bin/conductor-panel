@@ -25,7 +25,8 @@ outdated() {
 }
 start() {
   if up "$URL" && outdated; then
-    kill "$(curl -fsS --max-time 1 "$URL/api/health" | sed -nE 's/.*"pid":([0-9]+).*/\1/p')" 2>/dev/null
+    kill "$(curl -fsS --max-time 1 "$URL/api/health" | sed -nE 's/.*"pid":([0-9]+).*/\1/p')" 2>/dev/null \
+      || curl -fsS --max-time 2 -X POST -H 'x-conductor: 1' -H 'Content-Type: application/json' -d '{}' "$URL/api/quit" >/dev/null 2>&1
     for _ in $(seq 1 20); do up "$URL" || break; sleep 0.25; done
   fi
   up "$URL" && { echo "conductor-panel: dashboard running at $URL"; return 0; }

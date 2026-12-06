@@ -30,6 +30,10 @@ const CONDUCTOR_KEYS = {
   CONDUCTOR_ACCOUNT_POLL: v => v === '' || (/^\d+$/.test(v) && +v >= 60 && +v <= 3600),
   CONDUCTOR_ACCOUNT_CONNECTORS: v => v === '' || v === '0' || v === '1',
   CONDUCTOR_ACCOUNT_CHROME: v => v === '' || v === '0' || v === '1',
+  CONDUCTOR_SYNC: v => v === '' || v === '0' || v === '1',
+  CONDUCTOR_SYNC_NAME: v => v === '' || /^[A-Za-z0-9._-]{1,32}$/.test(v),
+  CONDUCTOR_SYNC_PORT: v => v === '' || (/^\d+$/.test(v) && +v >= 1024 && +v <= 65535),
+  CONDUCTOR_SYNC_DAYS: v => v === '' || (/^\d+$/.test(v) && +v >= 1 && +v <= 365),
 };
 
 function readEnv(file) {

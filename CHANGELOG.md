@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.14.0
+
+### Added
+
+- **Continue on another computer.** A new **Devices** page syncs Claude Code sessions between your
+  computers on the same network (Mac, Windows, Linux). Start a session on one computer and pick it
+  up on the other with `claude --resume`, or from the command the page shows.
+  - **Pairing:** computers find each other by UDP broadcast and pair once. Both screens show the
+    same six-digit code (X25519 with commit-then-reveal, so a device in the middle cannot make
+    the codes match). Pairing by IP address works too.
+  - **What moves:** for projects on both computers, session transcripts with their subagents and
+    saved tool outputs, plus the project's memory, from the last 14 days.
+  - **Project matching:** projects match by git remote (or folder name). Clones in the usual
+    places are found by themselves; any other folder can be linked on the page.
+  - **Paths:** paths are rewritten to the local project folder and home directory.
+  - **Merging:** transcripts are merged line by line (by uuid, and by position for metadata lines)
+    and never overwritten. A session continued on both computers keeps both branches. For memory,
+    the newer copy wins.
+  - **Encryption:** every request and reply is AES-256-GCM, bound to its sender, direction and
+    request, with replay protection. Only paired computers get an answer.
+  - **Git check:** the page compares git state on both sides and warns when the code differs from
+    the conversation.
+  - **Off by default:** sync is off until you turn it on. Settings: `CONDUCTOR_SYNC`,
+    `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT` (4749), `CONDUCTOR_SYNC_DAYS` (14).
+
 ## 0.13.0
 
 ### Changed

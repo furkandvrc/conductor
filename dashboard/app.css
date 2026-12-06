@@ -299,3 +299,25 @@ dialog header b { font: 500 19px/1.2 var(--display); }
 .who-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .who-txt .via { margin-left: 0; overflow: hidden; text-overflow: ellipsis; }
 .staff .who-txt .clamp1 { color: var(--ink); }
+
+/* devices */
+.hero { max-width: 760px; }
+.pairbox { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; border-color: var(--brass); margin-bottom: 16px; }
+.pair-l { flex: 1; min-width: 220px; display: grid; gap: 3px; }
+.pair-r { display: flex; gap: 8px; }
+.code-big { font-size: 30px; font-weight: 700; letter-spacing: .08em; font-variant-numeric: tabular-nums; padding: 4px 14px; border-radius: var(--r-sm); background: var(--surface-2); }
+.device { margin-bottom: 16px; }
+.device h3 { margin: 18px 0 6px; font-size: 13px; color: var(--ink-2); font-weight: 600; }
+.dev-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dev-top .acc-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.copy { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.copy code { background: var(--surface-2); padding: 2px 8px; border-radius: var(--r-sm); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.btn.tiny { padding: 2px 8px; font-size: 12px; }
+.sess-title { max-width: 38ch; }
+.projects { margin-top: 14px; }
+.projects summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+.link-row { display: flex; gap: 6px; margin-top: 4px; }
+.link-row input { flex: 1; min-width: 160px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: baseline; }
+td.small, .small { font-size: 12px; }
+.device .av { width: 38px; height: 38px; flex: none; border-radius: 10px; display: grid; place-items: center; font: 600 18px/1 var(--display); background: var(--surface-2); color: var(--ink); }

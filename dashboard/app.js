@@ -878,8 +878,141 @@ async function pageSettings() {
   ));
 }
 
+// ───────────── devices: continue a session on another computer (lib/sync.js) ─────────────
+const fmtCode = c => `${String(c).slice(0, 3)} ${String(c).slice(3)}`;
+const osName = p => ({ darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[p] || '');
+const gitLine = g => (g ? real([g.branch || '?', g.head ? `@ ${g.head}` : null, g.dirty ? `· ${t('dv.dirty', { n: g.dirty })}` : null, g.ahead ? `· ↑${g.ahead}` : null, g.behind ? `· ↓${g.behind}` : null]).join(' ') : t('dv.noGit'));
+const sameCode = (a, b) => !!(a && b && a.head && a.head === b.head && !a.dirty && !b.dirty);
+function copyable(text) {
+  const b = h('button', { class: 'btn tiny', onclick: async () => { try { await navigator.clipboard.writeText(text); b.textContent = t('dv.copied'); setTimeout(() => { b.textContent = t('dv.copy'); }, 1500); } catch {} } }, t('dv.copy'));
+  return h('span', { class: 'copy' }, h('code', { class: 'mono' }, text), b);
+}
+const openProjects = new Set(); // device cards whose project list is open, kept across refreshes
+const resumeCmd = s => `cd "${s.localRoot}" && claude --resume ${s.id}`;
+
+async function pageDevices() {
+  const seq = routeSeq;
+  const [st0, set] = await Promise.all([api('/api/sync'), api('/api/settings')]);
+  if (seq !== routeSeq) return;
+  let st = st0;
+  const c = set.conductor;
+  const msg = h('span', { role: 'status' });
+  const say = (ok, text) => { msg.className = ok ? 'msg-ok' : 'msg-err'; msg.textContent = text || ''; };
+  const body = h('div', {});
+  const act = async (url, payload, e, okText) => {
+    if (e && e.target) e.target.disabled = true;
+    const r = await post(url, payload);
+    say(r.ok, r.ok ? okText || '' : r.error || fmtErrors(r.errors));
+    if (r.status) st = r.status;
+    paint();
+    return r;
+  };
+  const save = async (conductor, after) => { const r = await post('/api/settings', { conductor }); say(r.ok, r.ok ? t('common.saved') : fmtErrors(r.errors)); if (r.ok) { st = await api('/api/sync'); paint(); if (after) after(); } return r; };
+
+  const intro = () => h('section', { class: 'card hero' },
+    h('h2', {}, t('dv.introTitle')),
+    h('ol', { class: 'how' }, h('li', {}, t('dv.step1')), h('li', {}, t('dv.step2')), h('li', {}, t('dv.step3'))),
+    st.error ? h('div', { class: 'msg-err small' }, st.error) : null,
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: e => { e.target.disabled = true; save({ CONDUCTOR_SYNC: '1' }); } }, t('dv.turnOn')), h('span', { class: 'note' }, t('dv.turnOnNote'))));
+
+  const requests = () => real([
+    st.requests.map(r => h('section', { class: 'card pairbox' },
+      h('div', { class: 'pair-l' }, h('b', {}, t('dv.wantsPair', { n: r.name })), h('div', { class: 'note' }, r.addr), h('div', { class: 'note' }, t('dv.compareIn', { n: r.name }))),
+      h('div', { class: 'code-big num', 'aria-label': t('dv.code') }, fmtCode(r.code)),
+      h('div', { class: 'pair-r' }, h('button', { class: 'btn primary', onclick: e => act('/api/sync/accept', { id: r.id }, e, t('dv.paired', { n: r.name })) }, t('dv.accept')),
+        h('button', { class: 'btn', onclick: e => act('/api/sync/reject', { id: r.id }, e) }, t('dv.reject'))))),
+    st.outgoing.map(o => h('section', { class: 'card pairbox' },
+      h('div', { class: 'pair-l' }, h('b', {}, t('dv.pairingWith', { n: o.name })), h('div', { class: 'note' }, t('dv.outgoingHint', { n: o.name }))),
+      h('div', { class: 'code-big num', 'aria-label': t('dv.code') }, fmtCode(o.code)),
+      h('div', { class: 'pair-r' }, h('button', { class: 'btn primary', onclick: e => act('/api/sync/confirm', { id: o.id }, e, t('dv.confirmed', { n: o.name })) }, t('dv.match')),
+        h('button', { class: 'btn', onclick: e => act('/api/sync/reject', { id: o.id }, e) }, t('dv.cancel'))))),
+  ]);
+
+  const peerCard = p => {
+    const state = p.waiting ? h('span', { class: 'badge' }, t('dv.waiting', { n: p.name }))
+      : p.lastError ? h('span', { class: 'badge bad', title: p.lastError }, t('dv.unreachable'))
+        : p.lastOk ? h('span', { class: 'badge good' }, t('dv.synced', { ago: rel(p.lastOk / 1000) })) : h('span', { class: 'badge plain' }, t('dv.connecting'));
+    const linkRow = pr => {
+      const inp = h('input', { type: 'text', placeholder: t('dv.folderPh'), 'aria-label': t('dv.linkFolder', { p: pr.label }), class: 'mono' });
+      return h('div', { class: 'link-row' }, inp, h('button', { class: 'btn', onclick: e => act('/api/sync/link', { key: pr.key, root: inp.value }, e, t('dv.linked', { p: pr.label })) }, t('dv.link')));
+    };
+    const shared = p.projects.filter(x => x.localRoot), missing = p.projects.filter(x => !x.localRoot);
+    return h('section', { class: 'card device' },
+      h('div', { class: 'dev-top' },
+        h('div', { class: 'av', 'aria-hidden': 'true' }, osName(p.platform) === 'Windows' ? '⊞' : osName(p.platform) === 'macOS' ? '⌘' : '▣'),
+        h('div', { class: 'grow' }, h('div', { class: 'acc-name' }, h('span', { class: 'dot ' + (p.online ? 'on' : 'off'), title: p.online ? t('dv.online') : t('dv.offline') }), h('b', {}, p.name), osName(p.platform) ? h('span', { class: 'badge plain' }, osName(p.platform)) : null, state),
+          h('div', { class: 'note' }, real([p.addr ? `${p.addr}:${p.port}` : t('dv.noAddr'), p.pulled ? t('dv.lastPull', { files: NF.format(p.pulled.files), lines: NF.format(p.pulled.lines), ago: rel(p.pulled.t / 1000) }) : null]).join(' · '))),
+        h('button', { class: 'btn', onclick: e => act('/api/sync/now', {}, e, t('dv.syncedNow')) }, t('dv.syncNow')),
+        h('button', { class: 'btn danger', onclick: e => act('/api/sync/unpair', { id: p.id }, e, t('dv.unpaired', { n: p.name })) }, t('dv.unpair'))),
+      p.lastError && !p.waiting ? h('div', { class: 'msg-err small' }, p.lastError) : null,
+      p.waiting ? h('div', { class: 'note' }, t('dv.waitingHint', { n: p.name })) : null,
+      h('h3', {}, t('dv.continue')),
+      p.sessions.length ? h('div', { class: 'tw' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('dv.session')), h('th', {}, t('col.project')), h('th', { class: 'n' }, t('dv.lastActive')), h('th', {}, t('dv.command')))),
+        h('tbody', {}, p.sessions.map(s => h('tr', {},
+          h('td', {}, h('div', { class: 'clamp1 sess-title', title: s.title || s.id }, s.title || h('span', { class: 'note mono' }, s.id.slice(0, 8))), s.synced ? null : h('div', { class: 'note' }, t('dv.syncing'))),
+          h('td', {}, s.project),
+          h('td', { class: 'n note' }, rel(s.mtime / 1000)),
+          h('td', {}, copyable(resumeCmd(s)))))))) : h('div', { class: 'empty' }, p.lastOk ? t('dv.noSessions', { n: p.name, d: st.days }) : t('dv.notYet')),
+      shared.length || missing.length ? h('details', { class: 'projects', open: openProjects.has(p.id) || (!p.sessions.length && missing.length) ? true : null, ontoggle: e => { if (e.target.open) openProjects.add(p.id); else openProjects.delete(p.id); } }, h('summary', {}, t('dv.projects', { n: shared.length, m: missing.length })),
+        h('div', { class: 'tw' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('col.project')), h('th', {}, t('dv.there', { n: p.name })), h('th', {}, t('dv.here')), h('th', { class: 'n' }, t('dv.sessions')))),
+          h('tbody', {}, p.projects.map(pr => h('tr', {},
+            h('td', {}, h('b', {}, pr.label), h('div', { class: 'note mono clamp1', title: pr.remoteRoot }, pr.remoteRoot)),
+            h('td', { class: 'mono small' }, gitLine(pr.remoteGit)),
+            h('td', { class: 'small' }, pr.localRoot
+              ? [h('div', { class: 'mono' }, gitLine(pr.localGit)), pr.remoteGit && pr.localGit && !sameCode(pr.remoteGit, pr.localGit) ? h('div', { class: 'note' }, t('dv.codeDiffers')) : null]
+              : [h('div', { class: 'note' }, t('dv.notHere')), linkRow(pr)]),
+            h('td', { class: 'n' }, NF.format(pr.sessions)))))))) : null);
+  };
+
+  const nearby = () => {
+    const addr = h('input', { type: 'text', placeholder: '192.168.1.20', 'aria-label': t('dv.byAddr'), class: 'mono', style: 'max-width:200px' });
+    return card(t('dv.nearby'), t('dv.nearbySub'),
+      st.nearby.length ? h('div', { class: 'tw' }, h('table', {}, h('tbody', {}, st.nearby.map(n => h('tr', {},
+        h('td', {}, h('span', { class: 'dot on' }), ' ', h('b', {}, n.name)), h('td', { class: 'note mono' }, `${n.addr}:${n.port}`),
+        h('td', { class: 'n' }, h('button', { class: 'btn primary', onclick: e => act('/api/sync/pair', { id: n.id }, e) }, t('dv.pair')))))))) : h('div', { class: 'empty' }, t('dv.noneNearby')),
+      h('div', { class: 'actions' }, h('label', { class: 'note' }, t('dv.byAddr')), addr, h('button', { class: 'btn', onclick: e => act('/api/sync/pair', { addr: addr.value.split(':')[0], port: addr.value.split(':')[1] }, e) }, t('dv.pair'))));
+  };
+
+  const thisOne = () => card(t('dv.thisComputer'), null,
+    h('div', { class: 'kv' },
+      h('span', { class: 'note' }, t('dv.name')), h('b', {}, st.name),
+      h('span', { class: 'note' }, t('dv.address')), h('span', { class: 'mono' }, (st.addrs || []).map(a => `${a}:${st.port}`).join(', ') || '–'),
+      h('span', { class: 'note' }, t('dv.window')), h('span', {}, t('dv.days', { n: st.days })),
+      h('span', { class: 'note' }, t('dv.id')), h('span', { class: 'mono note' }, st.id || '–')));
+
+  const paint = () => {
+    if (editing() && body.contains(document.activeElement)) return;
+    body.replaceChildren(...real(!st.on ? [intro()] : [
+      requests(),
+      st.peers.length ? st.peers.map(peerCard) : h('section', { class: 'card' }, h('h2', {}, t('dv.paired0')), h('div', { class: 'empty' }, t('dv.pairFirst'))),
+      h('div', { class: 'grid g2 mt' }, nearby(), thisOne()),
+    ]));
+  };
+
+  const tg = h('input', { id: 'syOn', type: 'checkbox', checked: c.CONDUCTOR_SYNC === '1', onchange: e => save({ CONDUCTOR_SYNC: e.target.checked ? '1' : '0' }) });
+  main.replaceChildren(h('div', {},
+    pageHead(t('dv.title'), t('dv.sub'), msg),
+    body,
+    h('div', { class: 'grid g2 mt' },
+      h('section', { class: 'card' }, h('h2', {}, t('dv.settings')), h('div', { class: 'form' },
+        h('label', { for: 'syOn' }, t('dv.on')), h('div', {}, h('label', { class: 'switch' }, tg, h('span', {}))), h('div', { class: 'hint' }, t('dv.onHint')),
+        h('label', { for: 'syName' }, t('dv.name')), h('input', { id: 'syName', type: 'text', value: c.CONDUCTOR_SYNC_NAME, placeholder: st.name, maxlength: 32, onchange: e => save({ CONDUCTOR_SYNC_NAME: e.target.value.trim() }) }), h('div', { class: 'hint' }, t('dv.nameHint')),
+        h('label', { for: 'syDays' }, t('dv.window')), h('input', { id: 'syDays', type: 'number', min: 1, max: 365, value: c.CONDUCTOR_SYNC_DAYS, placeholder: '14', onchange: e => save({ CONDUCTOR_SYNC_DAYS: e.target.value.trim() }) }), h('div', { class: 'hint' }, t('dv.windowHint')),
+        h('label', { for: 'syPort' }, t('dv.port')), h('input', { id: 'syPort', type: 'number', min: 1024, max: 65535, value: c.CONDUCTOR_SYNC_PORT, placeholder: '4749', onchange: e => save({ CONDUCTOR_SYNC_PORT: e.target.value.trim() }) }), h('div', { class: 'hint' }, t('dv.portHint')))),
+      card(t('dv.howTitle'), null, h('ul', { class: 'how' }, h('li', {}, t('dv.how1')), h('li', {}, t('dv.how2')), h('li', {}, t('dv.how3')), h('li', {}, t('dv.how4')), h('li', {}, t('dv.how5'))))),
+  ));
+  paint();
+  // pairing requests and sync progress show up without a reload
+  const tick = async () => {
+    if (seq !== routeSeq || main.dataset.page !== 'devices') return;
+    if (document.visibilityState === 'visible' && !dlg.open) { try { st = await api('/api/sync'); if (seq === routeSeq) paint(); } catch {} }
+    setTimeout(tick, st.requests && st.requests.length || st.outgoing && st.outgoing.length ? 2000 : 5000);
+  };
+  setTimeout(tick, 3000);
+}
+
 // ───────────────────────── router & chrome ─────────────────────────
-const PAGES = { overview: pageOverview, usage: pageUsage, accounts: pageAccounts, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
+const PAGES = { overview: pageOverview, usage: pageUsage, accounts: pageAccounts, devices: pageDevices, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
 let routeSeq = 0;
 async function route() {
   let page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'overview';
