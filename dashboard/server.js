@@ -42,19 +42,13 @@ fs.mkdirSync(CONF, { recursive: true });
 const usage = new UsageIndex({ projectsDir: PROJECTS, indexFile: path.join(STATE, 'usage-index.json'), home: HOME });
 
 // ───────────── helpers ─────────────
-const EXTRA_PATH = ['/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.local', 'bin')].join(path.delimiter);
-const ENV = { ...process.env, PATH: `${process.env.PATH || ''}${path.delimiter}${EXTRA_PATH}` };
+const BIN = require('../lib/bin');
+const ENV = BIN.withPath(process.env, BIN.extraDirs(HOME));
 function sh(cmd, args, timeout = 4000) {
-  return new Promise(res => execFile(cmd, args, { timeout, env: ENV, maxBuffer: 4e6 }, (err, stdout, stderr) => res({ ok: !err, stdout: String(stdout || ''), out: String(stdout || '') + String(stderr || '') })));
+  const c = BIN.command(cmd, args, ENV);
+  return new Promise(res => execFile(c.file, c.args, { ...c.options, timeout, env: ENV, maxBuffer: 4e6 }, (err, stdout, stderr) => res({ ok: !err, stdout: String(stdout || ''), out: String(stdout || '') + String(stderr || '') })));
 }
-function which(cmd) {
-  if (!cmd) return null;
-  for (const d of ENV.PATH.split(path.delimiter)) {
-    const p = path.join(d, cmd);
-    try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p; } catch {}
-  }
-  return null;
-}
+const which = cmd => BIN.which(cmd, ENV);
 
 // ───────────── runs ─────────────
 let runsCache = { sig: '', runs: [] };

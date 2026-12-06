@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.1
+
+### Fixed
+
+- **Workers on Windows.** Installed workers did not show up on Windows and could not be started.
+  - **Finding them:** CLIs are now looked up with their Windows extensions (`copilot.cmd`,
+    `agy.exe`…). The search also covers the usual install folders (npm's global folder, WinGet
+    links).
+  - **Starting them:** npm's `.cmd` shims are read and the CLI behind them is started directly (its
+    `.js` with Node, or its `.exe`). The task text therefore reaches the worker untouched, never
+    through `cmd.exe`. Only a `.cmd` that is not an npm shim goes through `cmd.exe`, with every
+    argument escaped.
+  - **Where it applies:** the same lookup is used by `delegate`, the session-start worker list and
+    the dashboard.
+
 ## 0.14.0
 
 ### Added

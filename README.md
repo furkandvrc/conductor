@@ -100,7 +100,7 @@ Then, in Claude Code, run `/conductor:setup`. It checks the requirements, shows 
 missing and how to install them, and starts the dashboard.
 
 **Requirements:**
-- macOS or Linux
+- macOS, Linux or Windows (with Git for Windows, which Claude Code needs there anyway; Windows is newer and less tested)
 - `bash`, `curl`, `python3`, and Node.js 18 or later
 - At least one worker: `agy`, `cursor-agent` or `copilot`, signed in once interactively; or an
   OpenAI-compatible endpoint
