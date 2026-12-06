@@ -940,7 +940,8 @@ async function pageDevices() {
     return h('section', { class: 'card device' },
       h('div', { class: 'dev-top' },
         h('div', { class: 'av', 'aria-hidden': 'true' }, osName(p.platform) === 'Windows' ? '⊞' : osName(p.platform) === 'macOS' ? '⌘' : '▣'),
-        h('div', { class: 'grow' }, h('div', { class: 'acc-name' }, h('span', { class: 'dot ' + (p.online ? 'on' : 'off'), title: p.online ? t('dv.online') : t('dv.offline') }), h('b', {}, p.name), osName(p.platform) ? h('span', { class: 'badge plain' }, osName(p.platform)) : null, state),
+        h('div', { class: 'grow' }, h('div', { class: 'acc-name' }, h('span', { class: 'dot ' + (p.online ? 'on' : 'off'), title: p.online ? t('dv.online') : t('dv.offline') }), h('b', {}, p.name), osName(p.platform) ? h('span', { class: 'badge plain' }, osName(p.platform)) : null, state,
+          p.remote ? h('span', { class: 'badge' + (p.remote === 'full' ? ' on' : ' plain'), title: t('dv.allowsTip', { n: p.name }) }, t('dv.allows', { l: t('dv.remote.' + p.remote) })) : null),
           h('div', { class: 'note' }, real([p.addr ? `${p.addr}:${p.port}` : t('dv.noAddr'), p.pulled ? t('dv.lastPull', { files: NF.format(p.pulled.files), lines: NF.format(p.pulled.lines), ago: rel(p.pulled.t / 1000) }) : null]).join(' · '))),
         h('button', { class: 'btn', onclick: e => act('/api/sync/now', {}, e, t('dv.syncedNow')) }, t('dv.syncNow')),
         h('button', { class: 'btn danger', onclick: e => act('/api/sync/unpair', { id: p.id }, e, t('dv.unpaired', { n: p.name })) }, t('dv.unpair'))),
@@ -986,6 +987,10 @@ async function pageDevices() {
       requests(),
       st.peers.length ? st.peers.map(peerCard) : h('section', { class: 'card' }, h('h2', {}, t('dv.paired0')), h('div', { class: 'empty' }, t('dv.pairFirst'))),
       h('div', { class: 'grid g2 mt' }, nearby(), thisOne()),
+      (st.remote && st.remote.recent || []).length ? h('div', { class: 'grid mt' }, card(t('dv.remoteLog'), t('dv.remoteLogSub', { l: t('dv.remote.' + st.remote.level) }),
+        h('div', { class: 'tw' }, h('table', {}, h('tbody', {}, st.remote.recent.map(r => h('tr', {},
+          h('td', { class: 'note num' }, rel(r.t / 1000)), h('td', {}, h('b', {}, r.peer)), h('td', {}, t('dv.op.' + r.op)),
+          h('td', {}, h('code', { class: 'mono small clamp1', title: r.what }, r.what || '–'))))))))) : null,
     ]));
   };
 
@@ -998,6 +1003,9 @@ async function pageDevices() {
         h('label', { for: 'syOn' }, t('dv.on')), h('div', {}, h('label', { class: 'switch' }, tg, h('span', {}))), h('div', { class: 'hint' }, t('dv.onHint')),
         h('label', { for: 'syName' }, t('dv.name')), h('input', { id: 'syName', type: 'text', value: c.CONDUCTOR_SYNC_NAME, placeholder: st.name, maxlength: 32, onchange: e => save({ CONDUCTOR_SYNC_NAME: e.target.value.trim() }) }), h('div', { class: 'hint' }, t('dv.nameHint')),
         h('label', { for: 'syDays' }, t('dv.window')), h('input', { id: 'syDays', type: 'number', min: 1, max: 365, value: c.CONDUCTOR_SYNC_DAYS, placeholder: '14', onchange: e => save({ CONDUCTOR_SYNC_DAYS: e.target.value.trim() }) }), h('div', { class: 'hint' }, t('dv.windowHint')),
+        h('label', { for: 'syRemote' }, t('dv.remote')),
+        h('select', { id: 'syRemote', onchange: e => save({ CONDUCTOR_REMOTE: e.target.value }) }, ['off', 'read', 'full'].map(v => h('option', { value: v, selected: (c.CONDUCTOR_REMOTE || 'off') === v ? true : null }, t('dv.remote.' + v)))),
+        h('div', { class: 'hint' }, t('dv.remoteHint')),
         h('label', { for: 'syPort' }, t('dv.port')), h('input', { id: 'syPort', type: 'number', min: 1024, max: 65535, value: c.CONDUCTOR_SYNC_PORT, placeholder: '4749', onchange: e => save({ CONDUCTOR_SYNC_PORT: e.target.value.trim() }) }), h('div', { class: 'hint' }, t('dv.portHint')))),
       card(t('dv.howTitle'), null, h('ul', { class: 'how' }, h('li', {}, t('dv.how1')), h('li', {}, t('dv.how2')), h('li', {}, t('dv.how3')), h('li', {}, t('dv.how4')), h('li', {}, t('dv.how5'))))),
   ));

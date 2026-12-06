@@ -231,6 +231,11 @@ Object.assign(I18N.tr, {
 });
 Object.assign(I18N.en, {
   'nav.devices': 'Devices',
+  'dv.remote': 'What paired computers may do here', 'dv.remote.off': 'Nothing', 'dv.remote.read': 'Read: info, folders, files', 'dv.remote.full': 'Full: also run commands and Claude tasks',
+  'dv.remoteHint': 'Lets Claude on your other computer look into or work on this one (device_* tools). Files with credentials (.ssh, .env, keys, cloud and Claude sign-ins) are never readable; commands can do anything you can, so give "Full" only to your own computers.',
+  'dv.allows': 'allows: {l}', 'dv.allowsTip': 'What {n} lets this computer do there (set on {n})',
+  'dv.remoteLog': 'Remote actions on this computer', 'dv.remoteLogSub': 'allowed now: {l}',
+  'dv.op.r_info': 'looked at system info', 'dv.op.r_ls': 'listed a folder', 'dv.op.r_read': 'read a file', 'dv.op.r_write': 'wrote a file', 'dv.op.r_exec': 'ran a command', 'dv.op.r_claude': 'gave Claude a task', 'dv.op.r_stop': 'stopped a job',
   'dv.title': 'Devices', 'dv.sub': 'Continue a Claude Code session on your other computer on the same network',
   'dv.introTitle': 'Start on this computer, continue on the other one',
   'dv.step1': 'Turn sync on here and on the other computer (Mac, Windows or Linux, with Claude Code and this plugin). Both must be on the same Wi-Fi or network.',
@@ -266,6 +271,11 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.tr, {
   'nav.devices': 'Cihazlar',
+  'dv.remote': 'Eşleşmiş bilgisayarlar burada ne yapabilir', 'dv.remote.off': 'Hiçbir şey', 'dv.remote.read': 'Okuma: bilgi, klasörler, dosyalar', 'dv.remote.full': 'Tam: komut ve Claude görevi de çalıştırabilir',
+  'dv.remoteHint': 'Diğer bilgisayarındaki Claude bu bilgisayara bakabilir ya da burada iş yapabilir (device_* araçları). Giriş bilgisi tutan dosyalar (.ssh, .env, anahtarlar, bulut ve Claude girişleri) asla okunamaz; komutlar senin yapabildiğin her şeyi yapabilir, bu yüzden "Tam"ı yalnızca kendi bilgisayarlarına ver.',
+  'dv.allows': 'izin: {l}', 'dv.allowsTip': '{n} bu bilgisayarın orada ne yapmasına izin veriyor ({n} üzerinde ayarlanır)',
+  'dv.remoteLog': 'Bu bilgisayardaki uzak işlemler', 'dv.remoteLogSub': 'şu anki izin: {l}',
+  'dv.op.r_info': 'sistem bilgisine baktı', 'dv.op.r_ls': 'klasör listeledi', 'dv.op.r_read': 'dosya okudu', 'dv.op.r_write': 'dosya yazdı', 'dv.op.r_exec': 'komut çalıştırdı', 'dv.op.r_claude': 'Claude\'a görev verdi', 'dv.op.r_stop': 'işi durdurdu',
   'dv.title': 'Cihazlar', 'dv.sub': 'Bir Claude Code oturumuna aynı ağdaki diğer bilgisayarında devam et',
   'dv.introTitle': 'Bu bilgisayarda başla, diğerinde devam et',
   'dv.step1': 'Eşitlemeyi burada ve diğer bilgisayarda aç (Claude Code ve bu eklenti kurulu Mac, Windows ya da Linux). İkisi aynı Wi-Fi\'da ya da ağda olmalı.',

@@ -1,7 +1,7 @@
 {
   "name": "conductor",
   "displayName": "Conductor",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "description": "One agent orchestrates, others do the volume work: Claude Code, Codex, Antigravity/Gemini, Cursor, Copilot, OpenCode, Qwen, custom CLIs and any OpenAI-compatible endpoint. Local dashboard for usage, cost, tasks, workers and settings.",
   "author": {
     "name": "Furkan Divarcı",
@@ -27,6 +27,12 @@
       "command": "node",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/lib/connectors.js"
+      ]
+    },
+    "devices": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/lib/remote.js"
       ]
     }
   }

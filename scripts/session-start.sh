@@ -22,7 +22,13 @@ if [ "$host" = auto ]; then
   case "$here$payload" in *"/.codex/"*) host=codex ;; esac
 fi
 
-if [ "${CONDUCTOR_PANEL_AUTOSTART:-1}" != 0 ]; then ( "$here/bin/conductor-panel" start >/dev/null 2>&1 </dev/null & ); fi
+if [ "${CONDUCTOR_PANEL_AUTOSTART:-1}" != 0 ]; then
+  case "$(uname -s 2>/dev/null)" in
+    # Windows (Git Bash): start or update the dashboard from Node, which detaches it properly
+    MINGW*|MSYS*|CYGWIN*) node "$here/lib/panel.js" start >/dev/null 2>&1 </dev/null ;;
+    *) ( "$here/bin/conductor-panel" start >/dev/null 2>&1 </dev/null & ) ;;
+  esac
+fi
 if [ "${CONDUCTOR_OFFICE_AUTOSTART:-0}" = 1 ]; then ( "$here/bin/conductor-panel" office start >/dev/null 2>&1 </dev/null & ); fi
 
 dash="http://127.0.0.1:${CONDUCTOR_PANEL_PORT:-4747}"

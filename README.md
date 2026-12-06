@@ -280,13 +280,39 @@ conversation up where it stopped. `/resume` in Claude Code lists the session too
 - **Uptime.** Sync runs inside the dashboard, so it works while the dashboard runs. The dashboard
   starts with every Claude Code session.
 
+### Work on the other computer
+
+Paired computers can also hand each other work. Ask Claude on the Mac "why don't the workers show
+up on the PC?" or "run the tests on the Windows machine", and it uses the `device_*` tools instead
+of asking you to copy commands and output back and forth. It works both ways.
+
+What a paired computer may do is set **on the computer the work happens on**: Devices → *What
+paired computers may do here*.
+
+| Level | Allows |
+|---|---|
+| **Off** (default) | nothing |
+| **Read** | system and Conductor details (OS, versions, workers and where they were found, projects, PATH), listing folders, reading files |
+| **Full** | read, plus running shell commands (PowerShell on Windows, the login shell elsewhere), writing files and giving Claude Code a task there (`claude -p`, permissions bypassed) |
+
+- **Long work keeps running there.** Commands and Claude Code tasks get a job id; Claude polls it
+  with `device_job` and can stop it with `device_stop`. At most four run at once on a computer.
+- **Credentials stay put.** Reading and writing never reach SSH keys, cloud CLI logins (AWS, Azure,
+  gcloud, kube, docker, gh), `.env` files, private keys, `.netrc`/`.npmrc`, Claude's own sign-in or
+  this plugin's sync identity, whatever the level, symlinks included. A shell command can reach
+  them, which is why commands need **Full**.
+- **Everything is logged.** Each call is written to `~/.claude/conductor/sync/remote.log` and
+  listed on the Devices page; commands, writes and tasks also raise a notification.
+- The tools come from the plugin's `devices` MCP server and appear when sync is on. Codex has no
+  MCP servers in its plugins, so they are Claude Code only.
+
 ## Configuration
 
 Everything can be set from the dashboard. These are the underlying files:
 
 | Path | Contents |
 |---|---|
-| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS` |
+| `~/.config/conductor/conductor.env` | `CONDUCTOR_ORCHESTRATOR` (auto, claude, codex…), `CONDUCTOR_DELEGATION` (off, light, balanced, max), `CONDUCTOR_REPORT` (brief, full), `CONDUCTOR_TIMEOUT`, `CONDUCTOR_MAX_LINES`, `CONDUCTOR_PIXEL`, `CONDUCTOR_PANEL_AUTOSTART`, `CONDUCTOR_OFFICE_AUTOSTART`, `CONDUCTOR_OFFICE_HIDE`, `CONDUCTOR_BUDGET_DAILY` / `_MONTHLY`, `CONDUCTOR_ACCOUNTS`, `CONDUCTOR_ACCOUNT_THRESHOLD`, `CONDUCTOR_ACCOUNT_RETURN`, `CONDUCTOR_ACCOUNT_POLL`, `CONDUCTOR_ACCOUNT_REFRESH`, `CONDUCTOR_ACCOUNT_RESUME`, `CONDUCTOR_ACCOUNT_CONNECTORS`, `CONDUCTOR_ACCOUNT_CHROME`, `CONDUCTOR_SYNC`, `CONDUCTOR_SYNC_NAME`, `CONDUCTOR_SYNC_PORT`, `CONDUCTOR_SYNC_DAYS`, `CONDUCTOR_REMOTE` (off, read, full) |
 | `~/.config/conductor/workers.json` | per-worker `enabled` / `model` / `goodAt` / `pool` (`[{ model, weight }]`), plus `custom` CLI definitions |
 | `~/.config/conductor/endpoints.json` | OpenAI-compatible endpoints with their secrets (mode 600); a 0.2 `local.env` is migrated automatically |
 | `~/.config/conductor/pricing.json` | price overrides per model |
@@ -329,6 +355,9 @@ That approval is yours to give in its UI.
   Session sync, when you turn it on, is the only part that listens on the local network; it
   answers paired computers only, over an encrypted channel (see
   [Continue on another computer](#continue-on-another-computer)).
+- **Remote access:** off by default. When you allow it on a computer, only computers paired with it
+  can use it, at the level you chose there, and every call is logged (see
+  [Work on the other computer](#work-on-the-other-computer)).
 - **Settings files:** values written to the env files are validated against a strict character
   set, because `delegate` sources them.
 - **Logs:** they are served only from the plugin's log directory.
@@ -388,3 +417,10 @@ iki bilgisayarda da olan projelerin konuşmaları ve proje hafızası, yollar o 
 kaldığı yerden açılır. Kodun kendisi kopyalanmaz, git ile push/pull yap; sayfa iki taraf farklı
 commit'teyse uyarır. Uçtan uca şifreli (X25519 + AES-256-GCM); yalnızca eşleşmiş bilgisayarlar yanıt
 alır. Windows ilk seferde Node.js için ağ izni sorar: özel ağlarda izin ver.
+
+Eşleşmiş bilgisayara iş verme: Mac'teki Claude'a "PC'de worker'lar neden görünmüyor?" ya da
+"testleri Windows'ta çalıştır" dediğinde `device_*` araçlarıyla diğer bilgisayara bakar, dosya okur,
+komut çalıştırır ya da oradaki Claude Code'a görev verir; iki yönde de çalışır. Neye izin verildiğini
+işin yapılacağı bilgisayar belirler: **Cihazlar** → *Eşleşmiş bilgisayarlar burada ne yapabilir*
+(Kapalı varsayılan, Okuma, Tam). Kimlik bilgileri (SSH, bulut girişleri, `.env`, anahtarlar, Claude
+girişi) hiçbir seviyede okunamaz; her çağrı kaydedilir ve sayfada listelenir.

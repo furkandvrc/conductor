@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.15.0
+
+### Added
+
+- **Work on the other computer.** Paired computers can hand each other work, both ways. Claude gets
+  `device_*` tools (a new `devices` MCP server):
+  - `devices`, `device_info`: list paired computers; system and Conductor details of one (OS,
+    versions, workers and where they were found, projects, PATH);
+  - `device_ls`, `device_read`, `device_write`: folders and files;
+  - `device_run`: shell commands (PowerShell on Windows);
+  - `device_claude`: give Claude Code a task there;
+  - `device_job`, `device_stop`: follow and stop long work.
+- **Permission is set on the computer the work happens on.** Devices → *What paired computers may
+  do here*: off (default), read or full (`CONDUCTOR_REMOTE`).
+  - Credential stores are never readable or writable, symlinks included.
+  - Every call is logged to `sync/remote.log` and shown on the Devices page.
+  - Commands, writes and tasks also raise a notification.
+- **Peer cards show what the other computer allows.**
+
+### Fixed
+
+- **Windows: the dashboard stayed on an old version.** A new session now starts the dashboard with
+  a Node starter (`lib/panel.js`) instead of a Git Bash background job. The starter replaces an
+  older dashboard: it asks it to quit, and stops it by process id if it is too old to know how.
+- **Sync now** waits for a pull that is already running instead of returning at once.
+
 ## 0.14.2
 
 ### Fixed

@@ -20,6 +20,7 @@ const { listModels } = require('./lib/local');
 const S = require('../lib/settings');
 const ACC = require('../lib/accounts');
 const SYNC = require('../lib/sync');
+const { createRemoteHost } = require('../lib/remotehost');
 const accounts = () => ACC.createManager({ env: { ...S.general(), ...process.env } });
 
 const HOME = os.homedir();
@@ -258,6 +259,15 @@ function syncConf() {
   const g = { ...S.general(), ...process.env };
   return { on: g.CONDUCTOR_SYNC === '1', name: g.CONDUCTOR_SYNC_NAME || '', port: Number(g.CONDUCTOR_SYNC_PORT) || SYNC.DEFAULT_PORT, days: Number(g.CONDUCTOR_SYNC_DAYS) || 14 };
 }
+// What paired computers may do on this one (CONDUCTOR_REMOTE: off, read, full); read at every request.
+const remoteHost = createRemoteHost({
+  home: HOME, version: VERSION, logFile: path.join(STATE, 'sync', 'remote.log'),
+  level: () => ({ ...S.general(), ...process.env }).CONDUCTOR_REMOTE || 'off',
+  workers: () => S.allWorkers().filter(w => !w.endpoint).map(w => ({ id: w.id, cli: w.cli, enabled: w.enabled })),
+  projects: async () => (sync ? (await sync.catalog()).map(p => ({ root: p.root, key: p.key, git: p.git })) : []),
+  dashboard: () => ({ version: VERSION, port: PORT, pid: process.pid, log: path.join(STATE, 'dashboard.log') }),
+  onAction: r => ACC.notify(`${r.peer} ${r.op === 'r_claude' ? 'gave Claude Code a task' : r.op === 'r_write' ? 'wrote a file' : 'ran a command'} here: ${r.what}`),
+});
 async function syncApply() {
   const c = syncConf(), sig = JSON.stringify(c);
   if (sig === syncSig) return;
@@ -266,15 +276,16 @@ async function syncApply() {
   syncError = '';
   if (!c.on) return;
   const s = SYNC.createSync({
-    projectsDir: PROJECTS, stateDir: STATE, name: c.name, port: c.port, days: c.days, log: m => console.log(m),
+    projectsDir: PROJECTS, stateDir: STATE, name: c.name, port: c.port, days: c.days, log: m => console.log(m), remote: remoteHost,
     onPairRequest: r => ACC.notify(`${r.name} wants to pair for session sync (code ${r.code}). Accept it on the dashboard's Devices page if ${r.name} shows the same code.`),
   });
   try { await s.start(); sync = s; } catch (e) { syncError = e.code === 'EADDRINUSE' ? `port ${c.port} is in use` : String(e.message || e); await s.stop().catch(() => {}); }
 }
 async function syncStatus() {
-  if (sync) return { ...(await sync.status()), error: '' };
+  const remote = { level: remoteHost.level(), recent: remoteHost.recent(20) };
+  if (sync) return { ...(await sync.status()), error: '', remote };
   const c = syncConf();
-  return { on: false, name: c.name ? SYNC.cleanName(c.name) : SYNC.defaultName(), port: c.port, days: c.days, error: syncError, peers: [], nearby: [], requests: [], outgoing: [] };
+  return { remote, on: false, name: c.name ? SYNC.cleanName(c.name) : SYNC.defaultName(), port: c.port, days: c.days, error: syncError, peers: [], nearby: [], requests: [], outgoing: [] };
 }
 const withSync = fn => async b => {
   if (!sync) return [400, { ok: false, error: 'sync is off' }];
@@ -326,6 +337,17 @@ const POST = {
   '/api/sync/unpair': withSync(b => sync.unpair(String(b.id || ''))),
   '/api/sync/link': withSync(b => sync.link(b.key, b.root)),
   '/api/sync/now': withSync(() => sync.syncNow()),
+  // remote access to a paired computer, for lib/remote.js (the devices MCP server)
+  '/api/remote': async b => {
+    if (!sync) return [400, { ok: false, error: 'sync is off on this computer: turn it on in the dashboard → Devices' }];
+    const op = String(b.op || '');
+    if (!/^r_(info|ls|read|write|exec|claude|job|stop)$/.test(op)) return [400, { ok: false, error: 'bad op' }];
+    try {
+      const { head, raw } = await sync.call(String(b.device || ''), { ...(b.args || {}), op });
+      return [200, { ...head, text: raw && raw.length ? raw.toString('utf8') : undefined }];
+    } catch (e) { return [200, { ok: false, error: String(e.message || e) }]; }
+  },
+  '/api/remote/devices': async () => [200, { ok: true, on: !!sync, devices: sync ? (await sync.status()).peers.map(p => ({ name: p.name, platform: p.platform, online: p.online, allows: p.remote || 'unknown', waiting: p.waiting })) : [] }],
   // `conductor-panel start` asks an outdated dashboard to quit this way where it cannot signal it (Windows)
   '/api/quit': async () => { setTimeout(() => process.exit(0), 150); return [200, { ok: true }]; },
   '/api/rescan': async () => { usage.scan(); versionCache.clear(); modelsCache.clear(); return [200, { ok: true }]; },
