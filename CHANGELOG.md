@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1
+
+- Projects: folders that are not projects stay off the page: home folders, temp and
+  scratch folders, Windows system folders, and a plain folder that only holds other
+  projects. A card you made for one of them still shows.
+
 ## 0.17.0
 
 ### Added

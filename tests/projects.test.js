@@ -11,7 +11,7 @@ const C = require('../lib/integrations');
 const { createSync } = require('../lib/sync');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cproj-'));
-const mk = (home, extra = {}) => createPortfolio({ home, configDir: path.join(home, 'conf'), stateDir: path.join(home, 'state'), projectsDir: path.join(home, 'projects'), deviceName: () => 'mac', autoGithub: false, ...extra });
+const mk = (home, extra = {}) => createPortfolio({ home, configDir: path.join(home, 'conf'), stateDir: path.join(home, 'state'), projectsDir: path.join(home, 'projects'), deviceName: () => 'mac', autoGithub: false, tempPattern: /^\/private\/tmp\//, ...extra });
 
 test('cards: validated, merged newest-wins from a paired computer, numbers shown from it', async () => {
   const home = tmp();
@@ -38,8 +38,8 @@ test('projects of both computers are one card per key; the home folder is not a 
   try {
     const pf = mk(home);
     const root = path.join(home, 'code', 'app'); fs.mkdirSync(path.join(root, 'ios'), { recursive: true }); fs.writeFileSync(path.join(root, 'pubspec.yaml'), 'name: app');
-    const local = [{ dir: 'd1', root, key: 'git:github.com/me/app', label: 'app', mtime: 100, git: { branch: 'main', dirty: 2 } }, { dir: 'd2', root: home, key: 'dir:home', label: 'home', mtime: 50 }];
-    const peers = [{ name: 'pc', online: true, platform: 'win32', projects: [{ key: 'git:github.com/me/app', label: 'app', remoteRoot: 'C:\\Users\\me\\app', last: 300 }, { key: 'dir:tool', label: 'tool', remoteRoot: 'C:\\Users\\me\\tool', last: 10 }, { key: 'dir:me', label: 'me', remoteRoot: 'C:\\Users\\me', last: 5 }], sessions: [{ project: 'app', title: 'Fix login', mtime: 300 }] }];
+    const local = [{ dir: 'd1', root, key: 'git:github.com/me/app', label: 'app', mtime: 100, git: { branch: 'main', dirty: 2 } }, { dir: 'd2', root: home, key: 'dir:home', label: 'home', mtime: 50 }, { dir: 'd3', root: '/private/tmp/x/scratchpad', key: 'dir:scratchpad', label: 'scratchpad', mtime: 40 }, { dir: 'd4', root: path.dirname(root), key: 'dir:code', label: 'code', mtime: 30 }];
+    const peers = [{ name: 'pc', online: true, platform: 'win32', projects: [{ key: 'git:github.com/me/app', label: 'app', remoteRoot: 'C:\\Users\\me\\app', last: 300 }, { key: 'dir:tool', label: 'tool', remoteRoot: 'C:\\Users\\me\\tool', last: 10 }, { key: 'dir:me', label: 'me', remoteRoot: 'C:\\Users\\me', last: 5 }, { key: 'dir:system32', label: 'System32', remoteRoot: 'C:\\Windows\\System32', last: 5 }], sessions: [{ project: 'app', title: 'Fix login', mtime: 300 }, { project: 'me', title: 'Home chat', mtime: 9 }] }];
     const list = await pf.list({ local, peers });
     assert.deepStrictEqual(list.map(p => p.key), ['git:github.com/me/app', 'dir:tool']);
     const app = list[0];
