@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16.0
+
+### Changed
+
+- **A clearer dashboard.**
+  - **Navigation:** a sidebar groups the pages by what you come to do: your work (Overview,
+    Tasks, Workers), spending (Usage, Accounts) and your computers (Devices, Office).
+    Language, theme and the running-task indicator sit at its foot. On narrow screens it
+    becomes a top bar.
+  - **Overview:** opens with one tile per area: delegated work, workers ready (and which
+    enabled ones were not found), the Claude account in use with its limits, and the other
+    computers. Each tile links to its page and is marked green, amber or red when it needs
+    you. The timeline of delegated work follows straight after.
+  - **Readability:** larger type (15 px base), stronger contrast for secondary text, a
+    graphite and teal palette in both themes.
+  - **Workers:** the model pool is folded away unless the worker has one.
+
 ## 0.15.1
 
 ### Added

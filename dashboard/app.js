@@ -313,9 +313,33 @@ function nowCard(active) {
     h('i', { class: 'pulse', 'aria-hidden': 'true' }), mpill(r.model, r.worker), h('span', { class: 'clamp1' }, r.task || '–'), r.project ? h('span', { class: 'note' }, r.project) : null, h('span', { class: 'note num' }, elapsed(r)))));
 }
 
+// One tile per place: what is happening there, coloured by whether it needs you, linking to it.
+function statusRow(active, finished, ws, acc, sy) {
+  const tile = (href, cls, l, v, s) => h('a', { class: 'stile ' + cls, href }, h('span', { class: 'l' }, l), h('span', { class: 'v' }, v), h('span', { class: 's' }, s || '\u00a0'));
+  const work = active.length
+    ? tile('#/tasks', 'live', t('sx.work'), t('sx.runningN', { n: NF.format(active.length) }), active.map(r => MN.label(r.model, r.worker)).join(', '))
+    : tile('#/tasks', '', t('sx.work'), t('sx.idle'), finished.length ? t('sx.lastDone', { ago: rel(finished[0].t) }) : t('sx.noneYet'));
+  const on = (ws || []).filter(w => w.enabled), ready = on.filter(w => w.available), lost = on.filter(w => !w.available);
+  const workers = tile('#/workers', !ready.length ? 'bad' : lost.length ? 'warn' : 'good', t('sx.workers'), t('sx.readyN', { n: NF.format(ready.length) }),
+    lost.length ? t('sx.notFound', { list: lost.map(w => w.label).join(', ') }) : ready.map(w => w.label).join(', '));
+  const a = acc && acc.accounts && (acc.accounts.find(x => x.active) || acc.accounts[0]);
+  const p5 = a && a.usage && a.usage.five_hour && typeof a.usage.five_hour.pct === 'number' ? Math.round(a.usage.five_hour.pct) : null;
+  const pw = a && a.usage && a.usage.seven_day && typeof a.usage.seven_day.pct === 'number' ? Math.round(a.usage.seven_day.pct) : null;
+  const claude = a
+    ? tile('#/accounts', a.blockedUntil ? 'bad' : Math.max(p5 || 0, pw || 0) >= 75 ? 'warn' : 'good', t('sx.claude'), a.name,
+      [p5 != null ? t('sx.h5', { p: p5 }) : '', pw != null ? t('sx.week', { p: pw }) : '', acc.accounts.length > 1 ? t('sx.accountsN', { n: acc.accounts.length }) : ''].filter(Boolean).join(' · '))
+    : tile('#/accounts', '', t('sx.claude'), t('sx.oneAccount'), t('sx.addAccount'));
+  const peers = (sy && sy.peers) || [], up = peers.filter(p => p.online);
+  const pcs = !sy || !sy.on
+    ? tile('#/devices', '', t('sx.pcs'), t('sx.syncOff'), t('sx.syncOffSub'))
+    : !peers.length ? tile('#/devices', '', t('sx.pcs'), t('sx.noPeers'), t('sx.pairOne'))
+      : tile('#/devices', up.length ? 'good' : 'warn', t('sx.pcs'), t('sx.pairedN', { n: NF.format(peers.length) }), up.length ? t('sx.online', { list: up.map(p => p.name).join(', ') }) : t('sx.offline'));
+  return h('nav', { class: 'status', 'aria-label': t('sx.aria') }, work, workers, claude, pcs);
+}
+
 async function pageOverview() {
   const seq = routeSeq;
-  const [m, runsR, set, setup, acc] = await Promise.all([api('/api/models?days=30'), api('/api/runs?limit=5000'), api('/api/settings'), api('/api/setup'), api('/api/accounts').catch(() => null), loadWorkers()]);
+  const [m, runsR, set, setup, acc, ws, sy] = await Promise.all([api('/api/models?days=30'), api('/api/runs?limit=5000'), api('/api/settings'), api('/api/setup'), api('/api/accounts').catch(() => null), loadWorkers(), api('/api/sync').catch(() => null)]);
   if (seq !== routeSeq) return;
   setIdx(m.indexing);
   const runs = runsR.runs, active = runsR.active || [], since7 = Date.now() / 1000 - 7 * 86400;
@@ -325,7 +349,9 @@ async function pageOverview() {
   main.replaceChildren(h('div', {},
     setupCard(setup),
     h('p', { class: 'lead' }, lead),
+    statusRow(active, finished, ws, acc, sy),
     nowCard(active),
+    scoreCard(runs, active),
     h('div', { class: 'ledger' },
       kpi(t('ov.today'), usd(m.today.cost), t('ov.tokensTasks', { tokens: tok(m.today.tokens), tasks: NF.format(m.today.tasks) }), budgetMeter(m.today.cost, +c.CONDUCTOR_BUDGET_DAILY)),
       kpi(t('ov.month'), usd(m.month.cost), t('ov.tokens', { tokens: tok(m.month.tokens) }), budgetMeter(m.month.cost, +c.CONDUCTOR_BUDGET_MONTHLY)),
@@ -335,7 +361,6 @@ async function pageOverview() {
     h('div', { class: 'grid g2 mt' },
       card(t('ov.dailyCost'), t('ov.byModel'), h('div', { class: 'chart', id: 'cCost' })),
       acc && acc.accounts && acc.accounts.length ? accountsMini(acc) : card(t('ov.byModelTitle'), t('common.days', { n: 30 }), modelBars(m.models, 'cost'))),
-    h('div', { class: 'mt' }, scoreCard(runs, active)),
     h('div', { class: 'grid g2 mt' },
       card(t('ov.recent'), t('common.days', { n: 7 }), recent.length ? h('div', {}, recent.map(r => h('div', { class: 'bar recent', tabindex: '0', role: 'button', onclick: () => openRun(r), onkeydown: e => { if (e.key === 'Enter') openRun(r); } },
         mpill(r.model, r.worker), h('span', { class: 'clamp1' }, r.task || '–'), status(r), h('span', { class: 'note' }, rel(r.t))))) : h('div', { class: 'empty' }, finished.length ? [t('ov.noRecent'), ' ', h('a', { href: '#/tasks' }, t('ov.allTasks'))] : t('ov.noTasks'))),
@@ -517,7 +542,8 @@ async function pageWorkers() {
       h('div', { class: 'form compact' },
         h('label', {}, t('st.model')), h('div', { class: 'row' }, modelIn, w.listsModels ? h('button', { type: 'button', class: 'btn', onclick: loadModels }, t('st.loadModels')) : null),
         h('label', {}, t('wk.goodAt')), goodIn),
-      h('div', { class: 'pool-wrap' }, h('b', {}, t('wk.pool')), h('div', { class: 'note' }, t('wk.poolHint')), poolBox,
+      h('details', { class: 'pool-wrap', open: pool.length > 0 }, h('summary', {}, t('wk.pool'), pool.length ? h('span', { class: 'pill tiny' }, NF.format(pool.filter(p => p.weight > 0).length)) : null),
+        h('div', { class: 'note' }, t('wk.poolHint')), poolBox,
         h('div', { class: 'line' }, poolIn, h('button', { type: 'button', class: 'btn', onclick: poolAdd }, t('wk.poolAdd')), h('button', { type: 'button', class: 'btn', onclick: poolSave }, t('wk.poolSave')))),
       epFields,
       w.notes ? h('div', { class: 'note' }, w.notes) : null,

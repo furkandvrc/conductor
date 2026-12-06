@@ -234,6 +234,11 @@ Object.assign(I18N.tr, {
   'acp.settings': 'Geçiş ve paylaşım',
 });
 Object.assign(I18N.en, {
+  'navg.spend': 'Spending', 'navg.pcs': 'Computers',
+  'sx.aria': 'State of things', 'sx.work': 'Delegated work', 'sx.runningN': '{n} running', 'sx.idle': 'Idle', 'sx.lastDone': 'last task finished {ago}', 'sx.noneYet': 'no tasks yet',
+  'sx.workers': 'Workers', 'sx.readyN': '{n} ready', 'sx.notFound': 'not found: {list}',
+  'sx.claude': 'Claude account in use', 'sx.h5': '5 h {p}%', 'sx.week': 'week {p}%', 'sx.accountsN': '{n} accounts', 'sx.oneAccount': 'One account', 'sx.addAccount': 'add more to switch at the limit',
+  'sx.pcs': 'Other computers', 'sx.syncOff': 'Sync is off', 'sx.syncOffSub': 'continue sessions on another computer', 'sx.noPeers': 'None paired', 'sx.pairOne': 'pair one on the Devices page', 'sx.pairedN': '{n} paired', 'sx.online': 'online: {list}', 'sx.offline': 'none on the network now',
   'nav.devices': 'Devices',
   'dv.remote': 'What paired computers may do here', 'dv.remote.off': 'Nothing', 'dv.remote.read': 'Read: info, folders, files', 'dv.remote.full': 'Full: also run commands and Claude tasks',
   'dv.remoteHint': 'Lets Claude on your other computer look into or work on this one (device_* tools). Files with credentials (.ssh, .env, keys, cloud and Claude sign-ins) are never readable; commands can do anything you can, so give "Full" only to your own computers.',
@@ -274,6 +279,11 @@ Object.assign(I18N.en, {
   'dv.how5': 'Windows asks once whether Node.js may use the network: allow it on private networks. Networks that keep devices apart (guest Wi-Fi) block sync.',
 });
 Object.assign(I18N.tr, {
+  'navg.spend': 'Harcama', 'navg.pcs': 'Bilgisayarlar',
+  'sx.aria': 'Durum', 'sx.work': 'Devredilen işler', 'sx.runningN': '{n} çalışıyor', 'sx.idle': 'Boşta', 'sx.lastDone': 'son görev {ago} bitti', 'sx.noneYet': 'henüz görev yok',
+  'sx.workers': 'Worker\'lar', 'sx.readyN': '{n} hazır', 'sx.notFound': 'bulunamadı: {list}',
+  'sx.claude': 'Kullanılan Claude hesabı', 'sx.h5': '5 sa %{p}', 'sx.week': 'hafta %{p}', 'sx.accountsN': '{n} hesap', 'sx.oneAccount': 'Tek hesap', 'sx.addAccount': 'limitte geçiş için hesap ekle',
+  'sx.pcs': 'Diğer bilgisayarlar', 'sx.syncOff': 'Eşitleme kapalı', 'sx.syncOffSub': 'oturumlara başka bilgisayarda devam et', 'sx.noPeers': 'Eşleşmiş yok', 'sx.pairOne': 'Cihazlar sayfasından eşleştir', 'sx.pairedN': '{n} eşleşmiş', 'sx.online': 'ağda: {list}', 'sx.offline': 'şu an ağda değil',
   'nav.devices': 'Cihazlar',
   'dv.remote': 'Eşleşmiş bilgisayarlar burada ne yapabilir', 'dv.remote.off': 'Hiçbir şey', 'dv.remote.read': 'Okuma: bilgi, klasörler, dosyalar', 'dv.remote.full': 'Tam: komut ve Claude görevi de çalıştırabilir',
   'dv.remoteHint': 'Diğer bilgisayarındaki Claude bu bilgisayara bakabilir ya da burada iş yapabilir (device_* araçları). Giriş bilgisi tutan dosyalar (.ssh, .env, anahtarlar, bulut ve Claude girişleri) asla okunamaz; komutlar senin yapabildiğin her şeyi yapabilir, bu yüzden "Tam"ı yalnızca kendi bilgisayarlarına ver.',
