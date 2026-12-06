@@ -32,7 +32,10 @@ uses the `asc` keychain profile, a Play service-account JSON, a GA4 token and Go
 
 1. **Snapshot first, every time.** `aso snapshot <app>`. Read the stderr lines: a source that could
    not be read is recorded as `unavailable` with a fix, never as zero. Say which sources were
-   missing before drawing conclusions (e.g. App Store Analytics needs an Admin-role API key).
+   missing before drawing conclusions. App Store Analytics (impressions, page views, first
+   downloads, conversion by source and territory) is read when `credentials.asc_analytics_profile`
+   names an Admin-role asc profile with an active report request; Apple produces the first data
+   1–2 days after the request, and until then it is recorded as unavailable, never as zero.
 2. **Audit and report.** `aso report <app>`. Lead with: live status per store, the weekly organic
    baseline, the top 3 levers by mid estimate, and anything critical (policy, vitals).
 3. **Keywords, per language and per country.** For each store locale:
