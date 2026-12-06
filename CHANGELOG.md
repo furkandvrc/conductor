@@ -15,6 +15,9 @@
 - **A worker installed while the dashboard was running did not show up** until the dashboard
   restarted. On Windows the PATH was read only once, at start. It is now read again on every
   check: a new CLI appears within a minute, or at once with Re-check.
+- **Sync now could miss a change made a moment before.** When a pull was already running it returned
+  that pull, which might have read the other computer's file list before the change. It now runs
+  one more pull after it.
 
 ## 0.15.0
 
