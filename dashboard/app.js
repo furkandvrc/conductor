@@ -897,6 +897,9 @@ async function pageSettings() {
   const sys = h('div', { class: 'tw' }, h('table', {}, h('tbody', {}, Object.entries(set.paths).map(([k, v]) => h('tr', {}, h('td', {}, pathLabel[k] || k), h('td', { class: 'mono' }, v))))));
   const asoMsg = msg();
   const asoPath = h('input', { id: 'asoStatusPath', type: 'text', value: set.aso && set.aso.statusPath || '', placeholder: '~/Documents/projects/aso-analytics/data/status.json' });
+  const asoDailyEnabled = h('input', { id: 'asoDailyEnabled', type: 'checkbox', checked: !set.aso || set.aso.dailyEnabled !== false });
+  const asoDailyTime = h('input', { id: 'asoDailyTime', type: 'time', value: set.aso && set.aso.dailyTime || '09:30' });
+  const asoDailyCommand = h('input', { id: 'asoDailyCommand', type: 'text', value: set.aso && set.aso.dailyCommand || '~/Documents/projects/aso-analytics/scripts/daily.sh' });
   const idxLine = h('span', { class: 'note' });
   // Update Conductor from here: the same commands as in a terminal, then the dashboard moves to the new version.
   const updOut = h('pre', { class: 'out', hidden: true });
@@ -918,8 +921,11 @@ async function pageSettings() {
     h('div', { class: 'grid mt' }, card2(t('st.pricing'), t('st.pricingSub'), h('div', { class: 'tw' }, pTable),
       h('div', { class: 'actions' }, newModel, h('button', { class: 'btn primary', onclick: savePricing }, t('st.savePricing')),
         h('button', { class: 'btn', onclick: async () => { const r = await save({ pricing: {} }, pMsg); if (r.ok) setTimeout(route, 600); } }, t('st.reset')), pMsg))),
-    h('div', { class: 'grid mt' }, card2(t('aso.setting'), null, h('div', { class: 'form' }, h('label', { for: 'asoStatusPath' }, t('aso.setting')), asoPath, h('div', { class: 'hint' }, t('aso.settingHint'))),
-      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => { const r = await save({ aso: { statusPath: asoPath.value } }, asoMsg); if (r.ok) setTimeout(route, 400); } }, t('common.save')), asoMsg))),
+    h('div', { class: 'grid mt' }, card2(t('aso.setting'), null, h('div', { class: 'form' }, h('label', { for: 'asoStatusPath' }, t('aso.setting')), asoPath, h('div', { class: 'hint' }, t('aso.settingHint')),
+      h('label', { for: 'asoDailyEnabled' }, t('aso.dailyEnabled')), asoDailyEnabled,
+      h('label', { for: 'asoDailyTime' }, t('aso.dailyTime')), asoDailyTime,
+      h('label', { for: 'asoDailyCommand' }, t('aso.dailyCommand')), asoDailyCommand),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => { const r = await save({ aso: { statusPath: asoPath.value, dailyEnabled: asoDailyEnabled.checked, dailyTime: asoDailyTime.value, dailyCommand: asoDailyCommand.value } }, asoMsg); if (r.ok) setTimeout(route, 400); } }, t('common.save')), asoMsg))),
     h('div', { class: 'grid mt' }, card2(t('st.system'), t('st.version', { v: set.version }), sys, h('div', { class: 'actions' }, idxLine,
       h('button', { class: 'btn', onclick: async () => { await post('/api/rescan'); idxLine.textContent = t('st.rescanStarted'); } }, t('st.rescan')), updBtn), updOut)),
   ));
@@ -1369,19 +1375,40 @@ function asoAppCard(app, compact = false) {
 }
 function asoProjectSection(app) { return h('section', {}, h('h2', { class: 'aso-section-title' }, t('aso.project')), asoAppCard(app, true)); }
 async function pageAso() {
-  const data = await api('/api/aso');
-  if (!data.available) {
-    main.replaceChildren(h('div', {}, pageHead(t('aso.title'), t('aso.sub')),
-      h('section', { class: 'card' }, h('h2', {}, t('aso.unavailable')), h('p', { class: 'note' }, data.reason || t('aso.noData')))));
-    return;
-  }
+  const seq = routeSeq, data = await api('/api/aso');
+  if (seq !== routeSeq) return;
   const daily = data.daily || {}, apps = Array.isArray(data.apps) ? data.apps : [];
   const warnings = apps.flatMap(app => (Array.isArray(app && app.warnings) ? app.warnings : []).map(w => ({ app: app && (app.name || app.key) || '', text: String(w) })));
+  const runCard = h('section', { class: 'card aso-daily' });
+  const paintRun = current => {
+    const run = current.run || { running: false, log_tail: [] }, state = current.daily || {};
+    const log = Array.isArray(run.log_tail) ? run.log_tail : [];
+    runCard.replaceChildren(h('h2', {}, t('aso.daily')), h('span', { class: 'note' }, run.running ? t('aso.running') : (state.last_run_at ? dt(state.last_run_at) : (daily.last_run_at ? dt(daily.last_run_at) : '–'))),
+      state.ok === false || daily.ok === false ? h('span', { class: 'badge bad' }, t('aso.errors', { n: ((state.errors || daily.errors) || []).length })) : null,
+      h('button', { class: 'btn', disabled: run.running ? true : null, onclick: async e => {
+        e.currentTarget.disabled = true;
+        const result = await post('/api/aso/run');
+        const fresh = await api('/api/aso'); paintRun(fresh);
+        if (!result.ok) runCard.append(h('p', { class: 'msg-err' }, result.reason || result.error));
+        if (fresh.run && fresh.run.running && !window.asoPollTimer) window.asoPollTimer = setInterval(async () => {
+          if (location.hash !== '#/aso') { clearInterval(window.asoPollTimer); window.asoPollTimer = null; return; }
+          try { const next = await api('/api/aso'); paintRun(next); if (!next.run.running) { clearInterval(window.asoPollTimer); window.asoPollTimer = null; } } catch {}
+        }, 15000);
+      } }, run.running ? t('aso.running') : t('aso.runNow')),
+      Array.isArray(state.errors || daily.errors) && (state.errors || daily.errors || []).length ? h('ul', { class: 'aso-warnings' }, (state.errors || daily.errors).map(e => h('li', {}, String(e)))) : null,
+      h('details', {}, h('summary', {}, t('aso.log')), h('pre', { class: 'mono out' }, log.join('\n') || t('aso.noLog'))));
+  };
+  paintRun(data);
   main.replaceChildren(h('div', {}, pageHead(t('aso.title'), t('aso.sub')),
-    h('section', { class: 'card aso-daily' }, h('h2', {}, t('aso.daily')), h('span', { class: 'note' }, daily.last_run_at ? dt(daily.last_run_at) : '–'), daily.ok === false ? h('span', { class: 'badge bad' }, t('aso.errors', { n: (daily.errors || []).length })) : null,
-      Array.isArray(daily.errors) && daily.errors.length ? h('ul', { class: 'aso-warnings' }, daily.errors.map(e => h('li', {}, String(e)))) : null),
+    runCard,
+    !data.available ? h('section', { class: 'card' }, h('h2', {}, t('aso.unavailable')), h('p', { class: 'note' }, data.reason || t('aso.noData'))) : null,
     warnings.length ? h('section', { class: 'card aso-daily' }, h('h2', {}, t('aso.warnings')), h('ul', { class: 'aso-warnings' }, warnings.map(w => h('li', {}, w.app ? `${w.app}: ${w.text}` : w.text)))) : null,
-    apps.length ? h('div', { class: 'grid aso-apps' }, apps.map(app => asoAppCard(app))) : h('section', { class: 'card empty' }, t('aso.noData'))));
+    data.available ? (apps.length ? h('div', { class: 'grid aso-apps' }, apps.map(app => asoAppCard(app))) : h('section', { class: 'card empty' }, t('aso.noData'))) : null));
+  if (window.asoPollTimer) clearInterval(window.asoPollTimer);
+  if (data.run && data.run.running) window.asoPollTimer = setInterval(async () => {
+    if (location.hash !== '#/aso') { clearInterval(window.asoPollTimer); window.asoPollTimer = null; return; }
+    try { const fresh = await api('/api/aso'); paintRun(fresh); if (!fresh.run.running) { clearInterval(window.asoPollTimer); window.asoPollTimer = null; } } catch {}
+  }, 15000);
 }
 
 // ── connect a service: every one as a tile ──

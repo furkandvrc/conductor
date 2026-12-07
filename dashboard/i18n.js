@@ -456,6 +456,7 @@ Object.assign(I18N.en, {
   'aso.ranks': 'Keyword ranks', 'aso.country': 'Country', 'aso.term': 'Keyword', 'aso.rank': 'Latest rank', 'aso.change': 'Change', 'aso.showAll': 'Show all ({n})', 'aso.timeline': 'Timeline', 'aso.findings': 'Findings', 'aso.warnings': 'Warnings', 'aso.daily': 'Daily run', 'aso.errors': '{n} errors', 'aso.fix': 'Suggested fix', 'aso.fields': '{n} fields', 'aso.noData': 'No data yet', 'aso.project': 'ASO', 'aso.open': 'Open ASO page →', 'aso.weekly': 'Weekly impressions and downloads',
   'aso.state.WAITING_FOR_REVIEW': 'In review', 'aso.state.READY_FOR_DISTRIBUTION': 'Live', 'aso.state.PREPARE_FOR_SUBMISSION': 'Preparing', 'aso.state.DEVELOPER_REJECTED': 'Withdrawn', 'aso.state.REJECTED': 'Rejected',
   'aso.setting': 'ASO status file', 'aso.settingHint': 'JSON written by `aso status`. Leave empty to use the default path.', 'aso.appStore': 'App Store ↗', 'aso.googlePlay': 'Google Play ↗', 'aso.high': 'high', 'aso.medium': 'medium', 'aso.low': 'low', 'aso.hours': '{n} h',
+  'aso.dailyEnabled': 'Enable daily run', 'aso.dailyTime': 'Daily run time (local)', 'aso.dailyCommand': 'Daily command path', 'aso.runNow': 'Run now', 'aso.running': 'Running', 'aso.log': 'Run log', 'aso.noLog': 'No output yet',
 });
 Object.assign(I18N.tr, {
   'nav.aso': 'ASO', 'aso.title': 'App Store Optimizasyonu', 'aso.sub': 'Mağaza performansı, anahtar kelime sıralamaları ve son değişiklikler.',
@@ -464,6 +465,7 @@ Object.assign(I18N.tr, {
   'aso.ranks': 'Anahtar kelime sıralamaları', 'aso.country': 'Ülke', 'aso.term': 'Kelime', 'aso.rank': 'Son sıra', 'aso.change': 'Değişim', 'aso.showAll': 'Tümünü göster ({n})', 'aso.timeline': 'Zaman çizelgesi', 'aso.findings': 'Bulgular', 'aso.warnings': 'Uyarılar', 'aso.daily': 'Günlük çalışma', 'aso.errors': '{n} hata', 'aso.fix': 'Önerilen düzeltme', 'aso.fields': '{n} alan', 'aso.noData': 'Henüz veri yok', 'aso.project': 'ASO', 'aso.open': 'ASO sayfasını aç →', 'aso.weekly': 'Haftalık gösterim ve indirme',
   'aso.state.WAITING_FOR_REVIEW': 'İncelemede', 'aso.state.READY_FOR_DISTRIBUTION': 'Yayında', 'aso.state.PREPARE_FOR_SUBMISSION': 'Hazırlanıyor', 'aso.state.DEVELOPER_REJECTED': 'Geri çekildi', 'aso.state.REJECTED': 'Reddedildi',
   'aso.setting': 'ASO durum dosyası', 'aso.settingHint': '`aso status` komutunun yazdığı JSON. Varsayılan yolu kullanmak için boş bırakın.', 'aso.appStore': 'App Store ↗', 'aso.googlePlay': 'Google Play ↗', 'aso.high': 'yüksek', 'aso.medium': 'orta', 'aso.low': 'düşük', 'aso.hours': '{n} sa',
+  'aso.dailyEnabled': 'Günlük çalıştırmayı etkinleştir', 'aso.dailyTime': 'Günlük çalışma saati (yerel)', 'aso.dailyCommand': 'Günlük komut yolu', 'aso.runNow': 'Şimdi çalıştır', 'aso.running': 'Çalışıyor', 'aso.log': 'Çalışma günlüğü', 'aso.noLog': 'Henüz çıktı yok',
 });
 let LANG = 'en';
 try { LANG = localStorage.getItem('conductor-lang') || ''; } catch {}

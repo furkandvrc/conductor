@@ -490,7 +490,7 @@ Everything can be set from the dashboard. These are the underlying files:
 | `~/.config/conductor/integrations.json` | project connections with their keys (mode 600; stays on this computer) |
 | `~/.config/conductor/endpoints.json` | OpenAI-compatible endpoints with their secrets (mode 600); a 0.2 `local.env` is migrated automatically |
 | `~/.config/conductor/pricing.json` | price overrides per model |
-| `~/.config/conductor/aso.json` | optional `statusPath` for the JSON written by `aso status`; set it in Settings → ASO status file. Default: `~/Documents/projects/aso-analytics/data/status.json` |
+| `~/.config/conductor/aso.json` | ASO `statusPath` plus daily job settings (`dailyEnabled`, local `dailyTime`, and `dailyCommand`); set them in Settings → ASO. Defaults: enabled at 09:30, `~/Documents/projects/aso-analytics/scripts/daily.sh`, and status at `~/Documents/projects/aso-analytics/data/status.json`. The dashboard runs the job and offers Run now. |
 | `~/.claude/conductor/` | `logs/`, `runs.jsonl` (one record per task), `usage-index.json`, server logs, `sync/` (this computer's sync key, paired computers, progress; mode 600) |
 
 Environment variables: `CONDUCTOR_PANEL_PORT` (4747), `CONDUCTOR_OFFICE_PORT` (4748), and

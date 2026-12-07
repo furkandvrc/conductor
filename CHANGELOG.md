@@ -7,7 +7,8 @@
 - **ASO dashboard.** Shows App Store Optimization snapshots, store traffic, keyword ranks,
   timeline, findings and warnings, with a compact ASO summary on matching project pages. Configure
   the status JSON path in Settings → ASO status file; defaults to
-  `~/Documents/projects/aso-analytics/data/status.json`.
+  `~/Documents/projects/aso-analytics/data/status.json`. The dashboard also runs the daily ASO job
+  locally on a schedule and provides a Run now action.
 
 ## 0.19.2
 

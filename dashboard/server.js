@@ -11,7 +11,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const { PRICING_DEFAULT, loadPricing } = require('./lib/pricing');
 const { UsageIndex } = require('./lib/usage');
 const { ModelUsage } = require('./lib/models');
@@ -234,9 +234,19 @@ function getSettings() {
   return {
     conductor: Object.fromEntries(Object.keys(cfg.CONDUCTOR_KEYS).map(k => [k, c[k] ?? ''])),
     pricing: { defaults: PRICING_DEFAULT, overrides: over },
-    aso: { statusPath: process.env.CONDUCTOR_ASO_STATUS_PATH || readAsoPath() },
+    aso: readAsoSettings(),
     paths: { state: STATE, config: CONF, projects: PROJECTS, plugin: ROOT },
     version: VERSION,
+  };
+}
+function readAsoSettings() {
+  let saved = {};
+  try { saved = JSON.parse(fs.readFileSync(ASO_SETTINGS_FILE, 'utf8')) || {}; } catch {}
+  return {
+    statusPath: process.env.CONDUCTOR_ASO_STATUS_PATH || (typeof saved.statusPath === 'string' && saved.statusPath.trim() ? saved.statusPath : ASO.DEFAULT_PATH),
+    dailyEnabled: typeof saved.dailyEnabled === 'boolean' ? saved.dailyEnabled : true,
+    dailyTime: typeof saved.dailyTime === 'string' ? saved.dailyTime : '09:30',
+    dailyCommand: typeof saved.dailyCommand === 'string' ? saved.dailyCommand : ASO.DEFAULT_COMMAND,
   };
 }
 function readAsoPath() {
@@ -248,13 +258,67 @@ function saveSettings(body) {
   if (body.conductor) errors = errors.concat(cfg.applyConductor(S.P.env, body.conductor));
   if (body.pricing && !errors.length) errors = errors.concat(cfg.applyPricing(PRICING_FILE, body.pricing));
   if (body.aso && !errors.length) {
-    if (typeof body.aso.statusPath !== 'string' || body.aso.statusPath.length > 2000) errors.push({ field: 'aso.statusPath', code: 'invalid' });
-    else {
-      fs.writeFileSync(ASO_SETTINGS_FILE, JSON.stringify({ statusPath: body.aso.statusPath.trim() }, null, 2) + '\n', { mode: 0o600 });
+    const old = readAsoSettings(), next = { ...old, ...body.aso };
+    errors.push(...ASO.validateSettings(next));
+    if (!errors.length) {
+      next.statusPath = next.statusPath.trim(); next.dailyCommand = next.dailyCommand.trim();
+      fs.writeFileSync(ASO_SETTINGS_FILE, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
     }
   }
   return errors;
 }
+
+function asoRunInfo(dir) {
+  return { ...ASO.readLock(dir), log_tail: ASO.logTail(dir) };
+}
+function startAsoRun() {
+  const settings = readAsoSettings();
+  const statusPath = ASO.expandPath(settings.statusPath || ASO.DEFAULT_PATH);
+  const dir = path.dirname(statusPath);
+  const state = asoRunInfo(dir);
+  if (state.running) return { ok: true, running: true };
+  const command = ASO.expandPath(settings.dailyCommand || ASO.DEFAULT_COMMAND);
+  try { fs.accessSync(command, fs.constants.F_OK | fs.constants.X_OK); }
+  catch { return { ok: false, error: 'command_missing', reason: `ASO daily command is missing or not executable: ${command}` }; }
+  fs.mkdirSync(dir, { recursive: true });
+  const logFd = fs.openSync(path.join(dir, 'daily.out.log'), 'a', 0o600);
+  let child;
+  try {
+    child = spawn(command, [], { cwd: ASO.commandCwd(command), detached: true, stdio: ['ignore', logFd, logFd] });
+    if (!child.pid) throw new Error('Could not start ASO daily command');
+    const startedAt = new Date().toISOString();
+    fs.writeFileSync(path.join(dir, 'daily.lock'), JSON.stringify({ pid: child.pid, started_at: startedAt }, null, 2) + '\n', { mode: 0o600 });
+    // The scheduler's own record: a run that dies before writing daily-state.json is not retried until tomorrow.
+    fs.writeFileSync(path.join(dir, 'daily-attempt.json'), JSON.stringify({ started_at: startedAt }) + '\n', { mode: 0o600 });
+  } catch (e) {
+    try { fs.closeSync(logFd); } catch {}
+    return { ok: false, error: 'spawn_failed', reason: e.message };
+  }
+  try { fs.closeSync(logFd); } catch {}
+  const lock = path.join(dir, 'daily.lock');
+  child.once('error', () => { try { fs.unlinkSync(lock); } catch {} });
+  child.once('exit', () => { try { fs.unlinkSync(lock); } catch {} });
+  child.unref();
+  return { ok: true, started: true };
+}
+function asoApi() {
+  const file = ASO.expandPath(process.env.CONDUCTOR_ASO_STATUS_PATH || readAsoSettings().statusPath);
+  const dir = path.dirname(file), data = ASO.readStatus(file), run = asoRunInfo(dir);
+  data.run = run;
+  try { data.daily = JSON.parse(fs.readFileSync(path.join(dir, 'daily-state.json'), 'utf8')); } catch {}
+  return data;
+}
+function checkAsoSchedule() {
+  const settings = readAsoSettings();
+  if (!settings.dailyEnabled) return;
+  const dir = path.dirname(ASO.expandPath(settings.statusPath || ASO.DEFAULT_PATH));
+  let last = null;
+  try { last = JSON.parse(fs.readFileSync(path.join(dir, 'daily-state.json'), 'utf8')).last_run_at || null; } catch {}
+  try { const at = JSON.parse(fs.readFileSync(path.join(dir, 'daily-attempt.json'), 'utf8')).started_at; if (at && (!last || Date.parse(at) > Date.parse(last))) last = at; } catch {}
+  if (ASO.isDue(new Date(), settings.dailyTime, last) && !ASO.readLock(dir).running) startAsoRun();
+}
+const asoTimer = setTimeout(() => { checkAsoSchedule(); const timer = setInterval(checkAsoSchedule, 10 * 60e3); timer.unref(); }, 2 * 60e3);
+asoTimer.unref();
 
 // ───────────── office (Pixel Agents) ─────────────
 async function officeStatus() {
@@ -375,6 +439,10 @@ function readBody(req) {
 }
 
 const POST = {
+  '/api/aso/run': async () => {
+    const result = startAsoRun();
+    return [result.ok ? 200 : 400, result];
+  },
   '/api/projects/save': pfCall(async b => ({ project: portfolio.setMeta(String(b.key || ''), b) })),
   '/api/projects/summary': pfCall(async b => { const p = await findProject(String(b.key || '')); pfBusy.summaries.add(p.key); try { return { summary: await portfolio.summarize(p.key, p.dirs) }; } finally { pfBusy.summaries.delete(p.key); } }),
   '/api/projects/refresh': pfCall(async b => { const p = await findProject(String(b.key || '')); return { results: await portfolio.refresh(p.key, { root: p.root }) }; }),
@@ -503,7 +571,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/modelorder') return json(res, 200, { order: models.order() });
     if (p === '/api/sync') return json(res, 200, await syncStatus());
     if (p === '/api/projects') return json(res, 200, { projects: await projectList(), connectors: CN.catalog(), kinds: PF.KINDS, stages: PF.STAGES, device: sync ? sync.name : SYNC.defaultName(), summaryMode: summaryMode(), sync: !!sync });
-    if (p === '/api/aso') return json(res, 200, ASO.readStatus(ASO.expandPath(process.env.CONDUCTOR_ASO_STATUS_PATH || readAsoPath())));
+    if (p === '/api/aso') return json(res, 200, asoApi());
     if (p === '/api/bridge') return json(res, 200, await bridgeStatus(url.searchParams.get('refresh') === '1'));
     if (p === '/api/runs') {
       const runs = readRuns();
