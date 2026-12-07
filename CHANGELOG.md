@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.1
+
+### Fixed
+
+- **ASO page.** The daily run line no longer shows the word "null" next to the time and the Run now
+  button.
+
 ## 0.20.0
 
 ### Added

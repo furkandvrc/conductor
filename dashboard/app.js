@@ -1383,7 +1383,7 @@ async function pageAso() {
   const paintRun = current => {
     const run = current.run || { running: false, log_tail: [] }, state = current.daily || {};
     const log = Array.isArray(run.log_tail) ? run.log_tail : [];
-    runCard.replaceChildren(h('h2', {}, t('aso.daily')), h('span', { class: 'note' }, run.running ? t('aso.running') : (state.last_run_at ? dt(state.last_run_at) : (daily.last_run_at ? dt(daily.last_run_at) : '–'))),
+    runCard.replaceChildren(...[h('h2', {}, t('aso.daily')), h('span', { class: 'note' }, run.running ? t('aso.running') : (state.last_run_at ? dt(state.last_run_at) : (daily.last_run_at ? dt(daily.last_run_at) : '–'))),
       state.ok === false || daily.ok === false ? h('span', { class: 'badge bad' }, t('aso.errors', { n: ((state.errors || daily.errors) || []).length })) : null,
       h('button', { class: 'btn', disabled: run.running ? true : null, onclick: async e => {
         e.currentTarget.disabled = true;
@@ -1396,7 +1396,7 @@ async function pageAso() {
         }, 15000);
       } }, run.running ? t('aso.running') : t('aso.runNow')),
       Array.isArray(state.errors || daily.errors) && (state.errors || daily.errors || []).length ? h('ul', { class: 'aso-warnings' }, (state.errors || daily.errors).map(e => h('li', {}, String(e)))) : null,
-      h('details', {}, h('summary', {}, t('aso.log')), h('pre', { class: 'mono out' }, log.join('\n') || t('aso.noLog'))));
+      h('details', {}, h('summary', {}, t('aso.log')), h('pre', { class: 'mono out' }, log.join('\n') || t('aso.noLog')))].filter(x => x != null)); // null would be shown as the text "null"
   };
   paintRun(data);
   main.replaceChildren(h('div', {}, pageHead(t('aso.title'), t('aso.sub')),
