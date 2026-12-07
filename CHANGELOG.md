@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.1
+
+### Fixed
+
+- **App Store sales.** A key without the Sales role used to show 0 downloads and $0 proceeds; the
+  connection now says the key cannot read sales reports and which roles can.
+
 ## 0.19.0
 
 ### Added

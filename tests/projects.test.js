@@ -193,3 +193,17 @@ test('a project can be a part of another (backend, web…); loops and unknown ta
     assert.deepStrictEqual(by, { 'dir:app': '', 'dir:api': 'dir:app', 'dir:web': 'dir:app', 'dir:x': '', 'dir:y': '', 'dir:z': '' });
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('App Store: a key without sales access says so instead of showing zero downloads', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const cfg = { issuer_id: 'iss', key_id: 'KID', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), app_id: '123', vendor_number: '999' };
+  const orig = globalThis.fetch;
+  globalThis.fetch = async url => (String(url).includes('/salesReports')
+    ? new Response('{"errors":[{"status":"403"}]}', { status: 403 })
+    : new Response(JSON.stringify({ data: [] }), { status: 200 }));
+  try {
+    const out = await C.CONNECTORS.find(c => c.id === 'appstore').run(cfg, C.defaultCtx());
+    assert.ok(!out.metrics.some(m => /Downloads/.test(m.label)));
+    assert.ok(out.lines.some(l => l.label === 'Sales' && /Sales, Finance or Admin/.test(l.text)));
+  } finally { globalThis.fetch = orig; }
+});
