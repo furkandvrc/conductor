@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+### Added
+
+- **ASO skill.** `aso` audits store listings on the App Store and Google Play, researches
+  keywords per country, plans Google Ads App campaigns and applies approved metadata changes after
+  a dry-run diff. It works through a separate `aso` command-line tool.
+
 ## 0.18.1
 
 ### Added

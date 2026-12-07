@@ -216,6 +216,13 @@ conductor-project set part-of=../my-app                # this folder is a part o
 conductor-project list
 ```
 
+### App Store optimization
+
+The `aso` skill audits a game's or app's store listings on the App Store and Google Play (metadata,
+keywords per country, screenshots, ratings, localization), plans Google Ads App campaigns and
+applies approved metadata changes after a dry-run diff. It needs a separate `aso` command-line
+tool on the PATH; without it the skill does nothing.
+
 ## Several Claude accounts
 
 If you have more than one Claude subscription, Conductor can move Claude Code to the next one
