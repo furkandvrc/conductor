@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.1
+
+### Added
+
+- **Google Analytics with your own Google sign-in.** The Firebase / Google Analytics connection
+  also takes a signed-in user's key (`gcloud auth application-default login`, or any OAuth token
+  file with a refresh token), so a property works without giving a service account access to it.
+
 ## 0.18.0
 
 ### Added

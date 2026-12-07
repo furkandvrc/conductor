@@ -121,6 +121,21 @@ test('App Store Connect tokens are ES256 JWTs that verify with the key', () => {
   assert.throws(() => C._test.appleToken({ issuer_id: 'i', key_id: 'k', private_key: 'nope' }), /not a valid \.p8/);
 });
 
+test('a signed-in Google user key is exchanged with its refresh token, then cached', async () => {
+  const orig = globalThis.fetch, calls = [];
+  globalThis.fetch = async (url, opts) => { calls.push({ url, body: String(opts.body) }); return new Response(JSON.stringify({ access_token: 'AT', expires_in: 3600 }), { status: 200 }); };
+  try {
+    const key = JSON.stringify({ token: 'old', refresh_token: 'RT', client_id: 'CID', client_secret: 'CS', token_uri: 'https://oauth2.example/token' });
+    assert.strictEqual(await C._test.googleToken(key, 'scope-a'), 'AT');
+    assert.strictEqual(await C._test.googleToken(key, 'scope-a'), 'AT');
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].url, 'https://oauth2.example/token');
+    const q = new URLSearchParams(calls[0].body);
+    assert.deepStrictEqual([q.get('grant_type'), q.get('refresh_token'), q.get('client_id')], ['refresh_token', 'RT', 'CID']);
+    await assert.rejects(C._test.googleToken('{"client_id":"x"}', 'scope-a'), /service account|signed-in user/);
+  } finally { globalThis.fetch = orig; }
+});
+
 test('paired computers exchange their project cards over the encrypted channel', async () => {
   const dir = tmp();
   const free = () => new Promise(r => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const port = s.address().port; s.close(() => r(port)); }); });

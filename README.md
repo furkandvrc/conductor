@@ -176,7 +176,7 @@ minutes. Each card shows:
 | GitHub | open issues and PRs, stars, CI, latest release | nothing: the `gh` CLI, for any project with a GitHub remote |
 | App Store Connect | review state of the latest versions, rating, latest review, downloads and proceeds of the last 7 days | an API key (.p8), issuer and key id, app id; vendor number for sales |
 | Google Play | each track's release and rollout, rating and latest review | a service account with access in Play Console, package name |
-| Firebase / Google Analytics | active and new users (28 days), today, right now | a service account with access to the GA4 property |
+| Firebase / Google Analytics | active and new users (28 days), today, right now | a service account with access to the GA4 property, or a signed-in Google user's key (`gcloud auth application-default login`) |
 | Adapty | revenue, MRR, active subscriptions and trials, installs (30 days) | the secret API key |
 | RevenueCat | the overview metrics (MRR, revenue, active subscriptions…) | a v2 secret key, project id |
 | Stripe | revenue and payments (30 days) | a restricted read key |
