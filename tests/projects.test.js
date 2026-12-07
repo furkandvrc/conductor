@@ -207,3 +207,19 @@ test('App Store: a key without sales access says so instead of showing zero down
     assert.ok(out.lines.some(l => l.label === 'Sales' && /Sales, Finance or Admin/.test(l.text)));
   } finally { globalThis.fetch = orig; }
 });
+
+test('App Store: sales reports are asked for as gzip and counted for the app', async () => {
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const cfg = { issuer_id: 'iss', key_id: 'KID', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), app_id: '123', vendor_number: '999' };
+  const tsv = 'Apple Identifier\tParent Identifier\tProduct Type Identifier\tUnits\tDeveloper Proceeds\tCurrency of Proceeds\n123\t\t1F\t2\t0\tUSD\n123\t\t7F\t5\t0\tUSD\n456\t\t1F\t9\t0\tUSD\n';
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).includes('/salesReports')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    if (opts.headers.Accept !== 'application/a-gzip') return new Response('{}', { status: 406 });
+    return new Response(require('zlib').gzipSync(tsv), { status: 200 });
+  };
+  try {
+    const out = await C.CONNECTORS.find(c => c.id === 'appstore').run(cfg, C.defaultCtx());
+    assert.strictEqual(out.metrics.find(m => /Downloads/.test(m.label)).value, '14');
+  } finally { globalThis.fetch = orig; }
+});

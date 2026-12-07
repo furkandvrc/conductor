@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.2
+
+### Fixed
+
+- **App Store downloads and proceeds were always 0.** Sales reports were requested as JSON, which
+  Apple refuses (406) for these gzipped reports, and the refusal was shown as zero sales. They
+  are now requested as gzip, and any other failure is shown instead of a zero.
+
 ## 0.19.1
 
 ### Fixed
