@@ -1319,7 +1319,7 @@ function asoAnalytics(app, compact = false) {
   const a = app.analytics || {};
   if (a.available === false) return h('p', { class: 'note' }, t('aso.noAnalytics', { reason: a.reason || t('aso.noData') }));
   const last = a.last_28d || {}, prev = a.prev_28d || {};
-  const metrics = [['impressions', 'aso.impressions'], ['page_views', 'aso.pageViews'], ['first_downloads', 'aso.downloads'], ['conversion_from_impression', 'aso.conversion']];
+  const metrics = [['impressions', 'aso.impressions'], ['page_views', 'aso.pageViews'], ['first_downloads', 'aso.downloads'], ['installs', 'aso.installs'], ['conversion_from_impression', 'aso.conversion']];
   return h('div', {}, h('div', { class: 'aso-metrics' }, metrics.map(([key, label]) => {
     const current = last[key], before = prev[key];
     const isRate = key.includes('conversion') || key.includes('rate');
