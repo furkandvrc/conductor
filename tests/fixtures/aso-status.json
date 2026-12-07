@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "generated_at": "2026-12-07T06:00:12+00:00",
-  "aso_root": "/Users/furkan/Documents/projects/aso-analytics",
+  "aso_root": "/Users/me/Documents/projects/aso-analytics",
   "daily": { "last_run_at": "2026-12-07T05:45:00+00:00", "ok": true, "errors": [] },
   "apps": [
     {

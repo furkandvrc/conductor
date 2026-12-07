@@ -7,14 +7,14 @@ missing keys. Dates are ISO 8601 UTC strings. Schema version lets the dashboard 
 {
   "schema": 1,
   "generated_at": "2026-12-07T06:00:12+00:00",
-  "aso_root": "/Users/furkan/Documents/projects/aso-analytics",
+  "aso_root": "/Users/me/Documents/projects/aso-analytics",
   "daily": {"last_run_at": "...", "ok": true, "errors": ["park: snapshot failed: ..."]},
   "apps": [
     {
       "key": "park",
       "name": "Car Parking 3D: Park Ustası",
       "kind": "game",
-      "project_path": "/Users/furkan/Documents/projects/park-oyunu",   // absolute, from apps.yaml `project`, or null
+      "project_path": "/Users/me/Documents/projects/park-oyunu",   // absolute, from apps.yaml `project`, or null
       "snapshot_at": "2026-12-06T21:51:14+00:00",
       "stale": false,                                                   // snapshot older than 36 h
       "ios": {
