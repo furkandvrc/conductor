@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **ASO dashboard.** Shows App Store Optimization snapshots, store traffic, keyword ranks,
+  timeline, findings and warnings, with a compact ASO summary on matching project pages. Configure
+  the status JSON path in Settings → ASO status file; defaults to
+  `~/Documents/projects/aso-analytics/data/status.json`.
+
 ## 0.19.2
 
 ### Fixed

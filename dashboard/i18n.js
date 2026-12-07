@@ -449,6 +449,22 @@ Object.assign(I18N.tr, {
   'dv.how4': 'Uçtan uca şifreli (X25519 + AES-256-GCM). Yalnızca eşleşmiş bilgisayarlar yanıt alır; her bilgisayar yalnızca diğerinden okur, hiçbir şey itilmez.',
   'dv.how5': 'Windows bir kez Node.js\'in ağı kullanmasına izin isteyecek: özel ağlar için izin ver. Cihazları birbirinden ayıran ağlar (misafir Wi-Fi) eşitlemeyi engeller.',
 });
+Object.assign(I18N.en, {
+  'nav.aso': 'ASO', 'aso.title': 'App Store Optimization', 'aso.sub': 'Store performance, keyword rankings and recent changes.',
+  'aso.unavailable': 'ASO data is unavailable', 'aso.snapshot': 'Snapshot {ago} ago', 'aso.stale': 'Stale', 'aso.ios': 'iOS', 'aso.play': 'Google Play', 'aso.live': 'Live', 'aso.notLive': 'Not live',
+  'aso.analytics': 'Store traffic · last 28 days vs previous 28', 'aso.impressions': 'Impressions', 'aso.pageViews': 'Page views', 'aso.downloads': 'First downloads', 'aso.conversion': 'Conversion', 'aso.noAnalytics': 'Analytics unavailable: {reason}',
+  'aso.ranks': 'Keyword ranks', 'aso.country': 'Country', 'aso.term': 'Keyword', 'aso.rank': 'Latest rank', 'aso.change': 'Change', 'aso.showAll': 'Show all ({n})', 'aso.timeline': 'Timeline', 'aso.findings': 'Findings', 'aso.warnings': 'Warnings', 'aso.daily': 'Daily run', 'aso.errors': '{n} errors', 'aso.fix': 'Suggested fix', 'aso.fields': '{n} fields', 'aso.noData': 'No data yet', 'aso.project': 'ASO', 'aso.open': 'Open ASO page →', 'aso.weekly': 'Weekly impressions and downloads',
+  'aso.state.WAITING_FOR_REVIEW': 'In review', 'aso.state.READY_FOR_DISTRIBUTION': 'Live', 'aso.state.PREPARE_FOR_SUBMISSION': 'Preparing', 'aso.state.DEVELOPER_REJECTED': 'Withdrawn', 'aso.state.REJECTED': 'Rejected',
+  'aso.setting': 'ASO status file', 'aso.settingHint': 'JSON written by `aso status`. Leave empty to use the default path.', 'aso.appStore': 'App Store ↗', 'aso.googlePlay': 'Google Play ↗', 'aso.high': 'high', 'aso.medium': 'medium', 'aso.low': 'low', 'aso.hours': '{n} h',
+});
+Object.assign(I18N.tr, {
+  'nav.aso': 'ASO', 'aso.title': 'App Store Optimizasyonu', 'aso.sub': 'Mağaza performansı, anahtar kelime sıralamaları ve son değişiklikler.',
+  'aso.unavailable': 'ASO verisi kullanılamıyor', 'aso.snapshot': '{ago} önceki anlık görüntü', 'aso.stale': 'Eski', 'aso.ios': 'iOS', 'aso.play': 'Google Play', 'aso.live': 'Yayında', 'aso.notLive': 'Yayında değil',
+  'aso.analytics': 'Mağaza trafiği · son 28 gün ve önceki 28 gün', 'aso.impressions': 'Gösterim', 'aso.pageViews': 'Ürün sayfası görüntüleme', 'aso.downloads': 'İlk indirme', 'aso.conversion': 'Dönüşüm', 'aso.noAnalytics': 'Analitik kullanılamıyor: {reason}',
+  'aso.ranks': 'Anahtar kelime sıralamaları', 'aso.country': 'Ülke', 'aso.term': 'Kelime', 'aso.rank': 'Son sıra', 'aso.change': 'Değişim', 'aso.showAll': 'Tümünü göster ({n})', 'aso.timeline': 'Zaman çizelgesi', 'aso.findings': 'Bulgular', 'aso.warnings': 'Uyarılar', 'aso.daily': 'Günlük çalışma', 'aso.errors': '{n} hata', 'aso.fix': 'Önerilen düzeltme', 'aso.fields': '{n} alan', 'aso.noData': 'Henüz veri yok', 'aso.project': 'ASO', 'aso.open': 'ASO sayfasını aç →', 'aso.weekly': 'Haftalık gösterim ve indirme',
+  'aso.state.WAITING_FOR_REVIEW': 'İncelemede', 'aso.state.READY_FOR_DISTRIBUTION': 'Yayında', 'aso.state.PREPARE_FOR_SUBMISSION': 'Hazırlanıyor', 'aso.state.DEVELOPER_REJECTED': 'Geri çekildi', 'aso.state.REJECTED': 'Reddedildi',
+  'aso.setting': 'ASO durum dosyası', 'aso.settingHint': '`aso status` komutunun yazdığı JSON. Varsayılan yolu kullanmak için boş bırakın.', 'aso.appStore': 'App Store ↗', 'aso.googlePlay': 'Google Play ↗', 'aso.high': 'yüksek', 'aso.medium': 'orta', 'aso.low': 'düşük', 'aso.hours': '{n} sa',
+});
 let LANG = 'en';
 try { LANG = localStorage.getItem('conductor-lang') || ''; } catch {}
 if (!I18N[LANG]) LANG = (navigator.language || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';

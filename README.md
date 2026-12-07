@@ -132,6 +132,7 @@ in English and Turkish, with light and dark themes.
 | Page | What you get |
 |---|---|
 | **Projects** | every project on your computers: stage, a summary of what is going on, numbers from its stores, analytics, revenue and error services (see [Projects](#projects)) |
+| **ASO** | App Store Optimization snapshots: App Store and Play status, 28-day traffic, keyword ranks, changes, findings and warnings; matching apps also appear on their project page |
 | **Overview** | one tile per area (delegated work, workers, the Claude account in use, other computers), marked when something needs you; a timeline of every worker's tasks; today's and this month's cost with budgets; daily cost; account limits; recent tasks; projects; a setup checklist |
 | **Tasks** | running tasks with a live timer, then every delegated task, searchable; open one for the brief, the report and the full log |
 | **Workers** | turn workers on or off, set model and role, model pools, endpoints (add, test, delete), **Re-check** after installing a CLI |
@@ -489,6 +490,7 @@ Everything can be set from the dashboard. These are the underlying files:
 | `~/.config/conductor/integrations.json` | project connections with their keys (mode 600; stays on this computer) |
 | `~/.config/conductor/endpoints.json` | OpenAI-compatible endpoints with their secrets (mode 600); a 0.2 `local.env` is migrated automatically |
 | `~/.config/conductor/pricing.json` | price overrides per model |
+| `~/.config/conductor/aso.json` | optional `statusPath` for the JSON written by `aso status`; set it in Settings → ASO status file. Default: `~/Documents/projects/aso-analytics/data/status.json` |
 | `~/.claude/conductor/` | `logs/`, `runs.jsonl` (one record per task), `usage-index.json`, server logs, `sync/` (this computer's sync key, paired computers, progress; mode 600) |
 
 Environment variables: `CONDUCTOR_PANEL_PORT` (4747), `CONDUCTOR_OFFICE_PORT` (4748), and

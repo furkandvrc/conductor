@@ -21,6 +21,7 @@ const S = require('../lib/settings');
 const ACC = require('../lib/accounts');
 const SYNC = require('../lib/sync');
 const PF = require('../lib/projects');
+const ASO = require('./lib/aso');
 const CN = require('../lib/integrations');
 const { createRemoteHost } = require('../lib/remotehost');
 const accounts = () => ACC.createManager({ env: { ...S.general(), ...process.env } });
@@ -30,6 +31,7 @@ const STATE = S.P.state;
 const PROJECTS = process.env.CONDUCTOR_PROJECTS_DIR || path.join(HOME, '.claude', 'projects');
 const CONF = S.P.conf;
 const PRICING_FILE = path.join(CONF, 'pricing.json');
+const ASO_SETTINGS_FILE = path.join(CONF, 'aso.json');
 const USAGE_TSV = path.join(STATE, 'usage.tsv');
 const ROOT = path.resolve(__dirname, '..');
 const PANEL_BIN = path.join(ROOT, 'bin', 'conductor-panel');
@@ -232,14 +234,25 @@ function getSettings() {
   return {
     conductor: Object.fromEntries(Object.keys(cfg.CONDUCTOR_KEYS).map(k => [k, c[k] ?? ''])),
     pricing: { defaults: PRICING_DEFAULT, overrides: over },
+    aso: { statusPath: process.env.CONDUCTOR_ASO_STATUS_PATH || readAsoPath() },
     paths: { state: STATE, config: CONF, projects: PROJECTS, plugin: ROOT },
     version: VERSION,
   };
+}
+function readAsoPath() {
+  try { const v = JSON.parse(fs.readFileSync(ASO_SETTINGS_FILE, 'utf8')).statusPath; if (typeof v === 'string' && v.trim()) return v; } catch {}
+  return ASO.DEFAULT_PATH;
 }
 function saveSettings(body) {
   let errors = [];
   if (body.conductor) errors = errors.concat(cfg.applyConductor(S.P.env, body.conductor));
   if (body.pricing && !errors.length) errors = errors.concat(cfg.applyPricing(PRICING_FILE, body.pricing));
+  if (body.aso && !errors.length) {
+    if (typeof body.aso.statusPath !== 'string' || body.aso.statusPath.length > 2000) errors.push({ field: 'aso.statusPath', code: 'invalid' });
+    else {
+      fs.writeFileSync(ASO_SETTINGS_FILE, JSON.stringify({ statusPath: body.aso.statusPath.trim() }, null, 2) + '\n', { mode: 0o600 });
+    }
+  }
   return errors;
 }
 
@@ -312,7 +325,8 @@ async function projectList() {
       portfolio.summarize(p.key, p.dirs).catch(e => console.log(`conductor: summary of ${p.label}: ${e.message}`)).finally(() => pfBusy.summaries.delete(p.key));
     }
   }
-  return list.map(p => ({ ...p, busy: { summary: pfBusy.summaries.has(p.key), refresh: pfBusy.refresh.has(p.key) } }));
+  const aso = ASO.readStatus(ASO.expandPath(process.env.CONDUCTOR_ASO_STATUS_PATH || readAsoPath()));
+  return list.map(p => ({ ...p, aso: aso.available ? ASO.matchApp(p, aso.apps) : null, busy: { summary: pfBusy.summaries.has(p.key), refresh: pfBusy.refresh.has(p.key) } }));
 }
 const findProject = async key => { const p = (await projectList()).find(x => x.key === key); if (!p) throw new Error('no such project'); return p; };
 const pfCall = fn => async b => { try { return [200, { ok: true, ...((await fn(b || {})) || {}) }]; } catch (e) { return [400, { ok: false, error: String(e.message || e) }]; } };
@@ -489,6 +503,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/modelorder') return json(res, 200, { order: models.order() });
     if (p === '/api/sync') return json(res, 200, await syncStatus());
     if (p === '/api/projects') return json(res, 200, { projects: await projectList(), connectors: CN.catalog(), kinds: PF.KINDS, stages: PF.STAGES, device: sync ? sync.name : SYNC.defaultName(), summaryMode: summaryMode(), sync: !!sync });
+    if (p === '/api/aso') return json(res, 200, ASO.readStatus(ASO.expandPath(process.env.CONDUCTOR_ASO_STATUS_PATH || readAsoPath())));
     if (p === '/api/bridge') return json(res, 200, await bridgeStatus(url.searchParams.get('refresh') === '1'));
     if (p === '/api/runs') {
       const runs = readRuns();

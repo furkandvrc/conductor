@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-07T06:00:12+00:00",
+  "aso_root": "/Users/furkan/Documents/projects/aso-analytics",
+  "daily": { "last_run_at": "2026-12-07T05:45:00+00:00", "ok": true, "errors": [] },
+  "apps": [
+    {
+      "key": "park",
+      "name": "Car Parking 3D: Park Ustası",
+      "kind": "game",
+      "project_path": "/work/park-oyunu",
+      "snapshot_at": "2026-12-06T21:51:14+00:00",
+      "stale": false,
+      "ios": { "app_id": "6841127858", "store_url": "https://apps.apple.com/app/id6841127858", "version": "1.0.5", "version_state": "WAITING_FOR_REVIEW", "locales": ["tr-TR", "en-US"], "ratings": { "us": { "rating": 4.8, "count": 3 } } },
+      "play": { "package": "com.verdainteractive.carparking3d", "store_url": "https://play.google.com/store/apps/details?id=com.verdainteractive.carparking3d", "live_in_production": true, "locales": ["tr-TR", "en-US"], "tracks": { "production": [{ "version_codes": ["18"], "status": "completed" }], "internal": [{ "version_codes": ["19"], "status": "completed" }] }, "ratings": { "us": { "rating": 4.5, "count": 18 } } },
+      "analytics": { "available": true, "reason": null, "first_day": "2026-10-10", "last_day": "2026-12-06", "last_28d": { "impressions": 12000, "page_views": 2100, "first_downloads": 430, "page_view_rate": 0.175, "conversion_from_impression": 0.0358 }, "prev_28d": { "impressions": 9800, "page_views": 1600, "first_downloads": 310, "page_view_rate": 0.163, "conversion_from_impression": 0.0316 }, "weekly": [{ "week": "2026-11-09", "impressions": 2300, "page_views": 380, "first_downloads": 68 }, { "week": "2026-11-16", "impressions": 2700, "page_views": 460, "first_downloads": 77 }, { "week": "2026-11-23", "impressions": 3200, "page_views": 590, "first_downloads": 119 }, { "week": "2026-11-30", "impressions": 3800, "page_views": 670, "first_downloads": 166 }] },
+      "findings": { "counts": { "high": 1, "medium": 2, "low": 1 }, "top": [{ "id": "I16", "severity": "high", "store": "ios", "locale": "tr-TR", "message": "The subtitle does not include a target keyword.", "fix": "Add a relevant search term while keeping the subtitle readable." }] },
+      "ranks": [{ "country": "us", "device": "iphone", "term": "car parking", "points": [{ "at": "2026-11-23T20:00:00+00:00", "rank": 42 }, { "at": "2026-11-30T20:00:00+00:00", "rank": null }, { "at": "2026-12-06T20:41:32+00:00", "rank": 35 }], "latest": 35, "previous": null, "best": 35 }, { "country": "tr", "device": "iphone", "term": "araba park etme", "points": [{ "at": "2026-11-23T20:00:00+00:00", "rank": 81 }, { "at": "2026-11-30T20:00:00+00:00", "rank": 62 }, { "at": "2026-12-06T20:41:32+00:00", "rank": 44 }], "latest": 44, "previous": 62, "best": 44 }],
+      "markers": [{ "date": "2026-12-06T18:00:00+00:00", "kind": "release", "text": "iOS version submitted for review" }],
+      "changes": [{ "at": "2026-12-05T12:00:00+00:00", "proposal": "proposals/park/park-play.yaml", "stores": ["play"], "locales": ["tr-TR", "en-US"], "fields": ["title", "shortDescription"], "count": 4 }],
+      "warnings": ["App Store Analytics: latest report is two days old"]
+    },
+    {
+      "key": "puzzle",
+      "name": "Daily Puzzle",
+      "kind": "game",
+      "project_path": null,
+      "snapshot_at": "2026-12-07T04:00:00+00:00",
+      "stale": true,
+      "ios": { "app_id": "6841127999", "store_url": "https://apps.apple.com/app/id6841127999", "version": null, "version_state": null, "locales": null, "ratings": null },
+      "play": { "package": null, "store_url": null, "live_in_production": false, "locales": [], "tracks": {}, "ratings": null },
+      "analytics": { "available": false, "reason": "no report rows yet", "last_28d": null, "prev_28d": null, "weekly": null },
+      "findings": { "counts": { "high": 0, "medium": 0, "low": 0 }, "top": [] },
+      "ranks": [{ "country": "gb", "device": "iphone", "term": "daily puzzle", "points": [{ "at": "2026-12-06T20:00:00+00:00", "rank": null }], "latest": null, "previous": null, "best": null }],
+      "markers": [], "changes": [], "warnings": []
+    }
+  ]
+}

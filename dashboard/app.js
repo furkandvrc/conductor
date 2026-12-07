@@ -895,6 +895,8 @@ async function pageSettings() {
   // system
   const pathLabel = { state: t('path.state'), config: t('path.config'), projects: t('path.projects'), plugin: t('path.plugin') };
   const sys = h('div', { class: 'tw' }, h('table', {}, h('tbody', {}, Object.entries(set.paths).map(([k, v]) => h('tr', {}, h('td', {}, pathLabel[k] || k), h('td', { class: 'mono' }, v))))));
+  const asoMsg = msg();
+  const asoPath = h('input', { id: 'asoStatusPath', type: 'text', value: set.aso && set.aso.statusPath || '', placeholder: '~/Documents/projects/aso-analytics/data/status.json' });
   const idxLine = h('span', { class: 'note' });
   // Update Conductor from here: the same commands as in a terminal, then the dashboard moves to the new version.
   const updOut = h('pre', { class: 'out', hidden: true });
@@ -916,6 +918,8 @@ async function pageSettings() {
     h('div', { class: 'grid mt' }, card2(t('st.pricing'), t('st.pricingSub'), h('div', { class: 'tw' }, pTable),
       h('div', { class: 'actions' }, newModel, h('button', { class: 'btn primary', onclick: savePricing }, t('st.savePricing')),
         h('button', { class: 'btn', onclick: async () => { const r = await save({ pricing: {} }, pMsg); if (r.ok) setTimeout(route, 600); } }, t('st.reset')), pMsg))),
+    h('div', { class: 'grid mt' }, card2(t('aso.setting'), null, h('div', { class: 'form' }, h('label', { for: 'asoStatusPath' }, t('aso.setting')), asoPath, h('div', { class: 'hint' }, t('aso.settingHint'))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => { const r = await save({ aso: { statusPath: asoPath.value } }, asoMsg); if (r.ok) setTimeout(route, 400); } }, t('common.save')), asoMsg))),
     h('div', { class: 'grid mt' }, card2(t('st.system'), t('st.version', { v: set.version }), sys, h('div', { class: 'actions' }, idxLine,
       h('button', { class: 'btn', onclick: async () => { await post('/api/rescan'); idxLine.textContent = t('st.rescanStarted'); } }, t('st.rescan')), updBtn), updOut)),
   ));
@@ -1200,6 +1204,8 @@ function pageProject(d, at) {
       : h('p', { class: 'note' }, p.busy.summary ? t('pj.summarizing') : t('pj.noSummary')),
     sessions.length ? h('ul', { class: 'pd-sess' }, sessions.map(s => h('li', {}, h('span', {}, s.title || '–'), h('span', { class: 'note' }, [s.part, s.device, rel(s.at / 1000)].filter(Boolean).join(' · '))))) : null);
 
+  const asoSection = p.aso ? asoProjectSection(p.aso) : null;
+
   // numbers, one block per connection
   const numbers = h('section', { class: 'card' }, h('h2', {}, t('pj.numbers')),
     res.length ? h('div', { class: 'pd-blocks' }, res.map(x => h('div', { class: 'pd-block' },
@@ -1276,8 +1282,106 @@ function pageProject(d, at) {
   main.replaceChildren(h('div', { class: 'pd' },
     pjCrumbs(...(parent ? [[parent.name, pjHref(parent.key)]] : []), [p.name]),
     head,
-    h('div', { class: 'pd-grid' }, h('div', { class: 'pd-main' }, now, numbers, connections, parts), h('aside', { class: 'pd-side' }, where, details))));
+    h('div', { class: 'pd-grid' }, h('div', { class: 'pd-main' }, now, asoSection, numbers, connections, parts), h('aside', { class: 'pd-side' }, where, details))));
   if (members.some(x => x.busy.summary || x.busy.refresh)) { const seq = routeSeq; setTimeout(() => { if (seq === routeSeq && main.dataset.view === location.hash && !main.contains(document.activeElement)) route(); }, 5000); }
+}
+
+// ── ASO status and metrics ──
+const asoNumber = v => v == null || !Number.isFinite(Number(v)) ? '–' : NF.format(Number(v));
+const asoRank = v => v == null ? '—' : NF.format(v);
+function asoBadges(app) {
+  const ios = app.ios || {}, play = app.play || {};
+  const state = ios.version_state ? (t('aso.state.' + ios.version_state) === 'aso.state.' + ios.version_state ? ios.version_state : t('aso.state.' + ios.version_state)) : '';
+  const tracks = play.tracks && typeof play.tracks === 'object' ? Object.keys(play.tracks).join(', ') : '';
+  return h('div', { class: 'aso-badges' },
+    ios.app_id ? h('span', { class: 'badge good' }, t('aso.ios'), ios.version ? ` ${ios.version}` : '', state ? ` · ${state}` : '') : null,
+    play.package ? h('span', { class: 'badge ' + (play.live_in_production ? 'good' : 'plain') }, t('aso.play'), ` · ${play.live_in_production ? t('aso.live') : t('aso.notLive')}`, tracks ? ` · ${tracks}` : '') : null);
+}
+function asoStoreLinks(app) {
+  return h('span', { class: 'aso-links' }, ['ios', 'play'].map(k => app[k] && app[k].store_url ? h('a', { href: app[k].store_url, target: '_blank', rel: 'noopener' }, t(k === 'ios' ? 'aso.appStore' : 'aso.googlePlay')) : null));
+}
+function asoWeekly(weekly) {
+  const rows = Array.isArray(weekly) ? weekly : [];
+  if (!rows.length) return h('p', { class: 'note' }, t('aso.noData'));
+  const W = 440, H = 120, pad = 12;
+  const series = [['impressions', 'var(--accent)'], ['first_downloads', 'var(--s2)']];
+  const vals = series.map(([key]) => rows.map(x => Number(x && x[key]) || 0));
+  const max = Math.max(1, ...vals.flat());
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('aso.weekly') });
+  [0, .5, 1].forEach(f => svg.append(s('line', { x1: pad, x2: W - pad, y1: pad + (H - pad * 2) * f, y2: pad + (H - pad * 2) * f, class: 'gl' })));
+  series.forEach(([key, color], si) => {
+    const points = vals[si].map((v, i) => `${pad + i * (W - pad * 2) / Math.max(1, rows.length - 1)},${H - pad - v / max * (H - pad * 2)}`).join(' ');
+    svg.append(s('polyline', { points, fill: 'none', stroke: color, 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  });
+  return h('div', { class: 'aso-chart' }, svg, h('div', { class: 'aso-legend' }, h('span', {}, h('i', { style: 'background:var(--accent)' }), t('aso.impressions')), h('span', {}, h('i', { style: 'background:var(--s2)' }), t('aso.downloads'))));
+}
+function asoAnalytics(app, compact = false) {
+  const a = app.analytics || {};
+  if (a.available === false) return h('p', { class: 'note' }, t('aso.noAnalytics', { reason: a.reason || t('aso.noData') }));
+  const last = a.last_28d || {}, prev = a.prev_28d || {};
+  const metrics = [['impressions', 'aso.impressions'], ['page_views', 'aso.pageViews'], ['first_downloads', 'aso.downloads'], ['conversion_from_impression', 'aso.conversion']];
+  return h('div', {}, h('div', { class: 'aso-metrics' }, metrics.map(([key, label]) => {
+    const current = last[key], before = prev[key];
+    const isRate = key.includes('conversion') || key.includes('rate');
+    const fmt = v => v == null ? '–' : isRate ? pct(Number(v) > 1 ? Number(v) / 100 : Number(v)) : asoNumber(v);
+    const delta = current != null && before != null ? Number(current) - Number(before) : null;
+    return h('div', { class: 'aso-metric' }, h('span', { class: 'note' }, t(label)), h('b', {}, fmt(current)), h('small', { class: delta == null ? 'note' : delta > 0 ? 'good' : delta < 0 ? 'bad' : 'note' }, delta == null ? '–' : `${delta > 0 ? '+' : ''}${fmt(delta)}`));
+  })), compact ? null : asoWeekly(a.weekly));
+}
+let asoSort = 'rank'; // rank (ranked terms first, best on top) → country ↑ → country ↓
+function asoRankTable(ranks, compact = false, from = 0, to = Infinity) {
+  let rows = (Array.isArray(ranks) ? ranks : []).slice();
+  const byCountry = (a, b) => (String(a.country || '').localeCompare(String(b.country || '')) * (asoSort === 'desc' ? -1 : 1)) || String(a.term || '').localeCompare(String(b.term || ''));
+  rows.sort(asoSort === 'rank' ? (a, b) => ((a.latest == null) - (b.latest == null)) || ((a.latest ?? 0) - (b.latest ?? 0)) || byCountry(a, b) : byCountry);
+  rows = rows.slice(from, compact ? Math.min(to, 5) : to); // sort the whole list first, then cut
+  const body = rows.map(r => {
+    const change = r.latest == null || r.previous == null ? null : Number(r.previous) - Number(r.latest);
+    const pts = Array.isArray(r.points) ? r.points : [];
+    const spark = pts.length > 1 ? (() => {
+      const ns = pts.map(x => x && x.rank == null ? 201 : Number(x && x.rank) || 201), max = Math.max(...ns), min = Math.min(...ns);
+      const svg = s('svg', { class: 'aso-spark', viewBox: `0 0 ${Math.max(20, ns.length * 5)} 20`, 'aria-hidden': 'true' });
+      svg.append(s('polyline', { points: ns.map((v, i) => `${i * 5},${18 - (v - min) / Math.max(1, max - min) * 16}`).join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 1.5 }));
+      return svg;
+    })() : '–';
+    return h('tr', {}, h('td', {}, (r.country || '–').toUpperCase()), h('td', {}, r.term || '–'), h('td', { class: 'n' }, asoRank(r.latest)), h('td', { class: 'n ' + (change > 0 ? 'good' : change < 0 ? 'bad' : '') }, change == null ? '–' : `${change > 0 ? '▲' : change < 0 ? '▼' : '·'} ${Math.abs(change)}`), h('td', {}, spark));
+  });
+  return rows.length ? h('div', { class: 'tw' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, h('button', { class: 'aso-sort', onclick: () => { asoSort = asoSort === 'rank' ? 'asc' : asoSort === 'asc' ? 'desc' : 'rank'; route(); } }, t('aso.country'), asoSort === 'asc' ? ' ↑' : asoSort === 'desc' ? ' ↓' : '')), h('th', {}, t('aso.term')), h('th', { class: 'n' }, t('aso.rank')), h('th', { class: 'n' }, t('aso.change')), h('th', {}))), h('tbody', {}, body))) : h('p', { class: 'note' }, t('aso.noData'));
+}
+function asoTimeline(app, limit = 30) {
+  const items = [ ...(Array.isArray(app.markers) ? app.markers.filter(Boolean).map(x => ({ ...x, type: 'marker', at: x.date })) : []), ...(Array.isArray(app.changes) ? app.changes.filter(Boolean).map(x => ({ ...x, type: 'change' })) : []) ]
+    .sort((a, b) => new Date(b.at || b.date || 0) - new Date(a.at || a.date || 0)).slice(0, limit);
+  return items.length ? h('ul', { class: 'aso-timeline' }, items.map(x => h('li', {}, h('time', {}, x.at || x.date ? dt(x.at || x.date) : '–'), h('span', { class: 'badge plain' }, x.type === 'change' ? (x.stores || []).join(', ') || t('aso.timeline') : x.kind || t('aso.timeline')), h('span', {}, x.type === 'change' ? [x.proposal, (x.locales || []).join(', '), t('aso.fields', { n: x.count ?? (x.fields || []).length })].filter(Boolean).join(' · ') : x.text || '–')))) : h('p', { class: 'note' }, t('aso.noData'));
+}
+function asoAppCard(app, compact = false) {
+  app = app || {};
+  const hours = app.snapshot_at ? Math.max(0, Math.floor((Date.now() - new Date(app.snapshot_at).getTime()) / 3600000)) : null;
+  const snap = app.snapshot_at ? h('span', { class: 'note' }, t('aso.snapshot', { ago: t('aso.hours', { n: asoNumber(hours) }) }), app.stale ? h('span', { class: 'badge warn' }, t('aso.stale')) : null) : null;
+  const findings = app.findings || {}, top = Array.isArray(findings.top) ? findings.top : [];
+  return h('article', { class: 'card aso-card' },
+    h('header', { class: 'aso-head' }, h('div', { class: 'grow' }, h('h2', {}, app.name || app.key || '–'), asoBadges(app)), h('div', { class: 'aso-head-meta' }, snap, asoStoreLinks(app))),
+    h('section', { class: 'aso-block' }, h('h3', {}, t('aso.analytics')), asoAnalytics(app, compact)),
+    h('section', { class: 'aso-block' }, h('h3', {}, t('aso.ranks')), asoRankTable(app.ranks, compact, 0, 15), !compact && (app.ranks || []).length > 15 ? h('details', {}, h('summary', {}, t('aso.showAll', { n: app.ranks.length })), asoRankTable(app.ranks, false, 15)) : null),
+    compact ? h('section', { class: 'aso-block' }, h('h3', {}, t('aso.timeline')), asoTimeline(app, 3)) : h('div', { class: 'grid g2 aso-lower' },
+      h('section', { class: 'aso-block' }, h('h3', {}, t('aso.timeline')), asoTimeline(app)),
+      h('section', { class: 'aso-block' }, h('h3', {}, t('aso.findings'), h('small', {}, ['high', 'medium', 'low'].map(k => `${t('aso.' + k)}: ${asoNumber(findings.counts && findings.counts[k] || 0)}`).join(' · '))),
+        top.length ? top.map(f => h('details', { class: 'aso-finding' }, h('summary', {}, h('span', { class: 'badge ' + (f.severity === 'high' ? 'bad' : f.severity === 'medium' ? 'warn' : 'plain') }, f.severity || '–'), ' ', f.message || f.id || '–'), f.fix ? h('p', {}, h('b', {}, t('aso.fix')), ': ', f.fix) : null)) : h('p', { class: 'note' }, t('aso.noData')))),
+    compact ? h('a', { class: 'linkbtn', href: '#/aso' }, t('aso.open')) : null);
+}
+function asoProjectSection(app) { return h('section', {}, h('h2', { class: 'aso-section-title' }, t('aso.project')), asoAppCard(app, true)); }
+async function pageAso() {
+  const data = await api('/api/aso');
+  if (!data.available) {
+    main.replaceChildren(h('div', {}, pageHead(t('aso.title'), t('aso.sub')),
+      h('section', { class: 'card' }, h('h2', {}, t('aso.unavailable')), h('p', { class: 'note' }, data.reason || t('aso.noData')))));
+    return;
+  }
+  const daily = data.daily || {}, apps = Array.isArray(data.apps) ? data.apps : [];
+  const warnings = apps.flatMap(app => (Array.isArray(app && app.warnings) ? app.warnings : []).map(w => ({ app: app && (app.name || app.key) || '', text: String(w) })));
+  main.replaceChildren(h('div', {}, pageHead(t('aso.title'), t('aso.sub')),
+    h('section', { class: 'card aso-daily' }, h('h2', {}, t('aso.daily')), h('span', { class: 'note' }, daily.last_run_at ? dt(daily.last_run_at) : '–'), daily.ok === false ? h('span', { class: 'badge bad' }, t('aso.errors', { n: (daily.errors || []).length })) : null,
+      Array.isArray(daily.errors) && daily.errors.length ? h('ul', { class: 'aso-warnings' }, daily.errors.map(e => h('li', {}, String(e)))) : null),
+    warnings.length ? h('section', { class: 'card aso-daily' }, h('h2', {}, t('aso.warnings')), h('ul', { class: 'aso-warnings' }, warnings.map(w => h('li', {}, w.app ? `${w.app}: ${w.text}` : w.text)))) : null,
+    apps.length ? h('div', { class: 'grid aso-apps' }, apps.map(app => asoAppCard(app))) : h('section', { class: 'card empty' }, t('aso.noData'))));
 }
 
 // ── connect a service: every one as a tile ──
@@ -1348,7 +1452,7 @@ function pageConnectForm(d, at) {
   if (first && !conn) first.el.focus();
 }
 
-const PAGES = { overview: pageOverview, projects: pageProjects, usage: pageUsage, accounts: pageAccounts, devices: pageDevices, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
+const PAGES = { overview: pageOverview, projects: pageProjects, aso: pageAso, usage: pageUsage, accounts: pageAccounts, devices: pageDevices, workers: pageWorkers, tasks: pageTasks, office: pageOffice, settings: pageSettings };
 let routeSeq = 0;
 async function route() {
   let page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'overview';
